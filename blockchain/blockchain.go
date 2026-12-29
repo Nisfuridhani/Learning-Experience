@@ -7,20 +7,24 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Nisfuridhani/Learning-Experience/wallet"
 )
 
 const (
-	MaxSupply          int64 = 10000000000
-	MinStake           int64 = 10
-	BlockReward        int64 = 5
-	AnnualAPRPercent   int64 = 12
-	SecondsInYear      int64 = 31536000
-	MinStakeDuration   int64 = 604800
-	DeployContractFee  int64 = 2
-	TokenTransferFee   int64 = 1
+	MaxSupply           int64  = 10000000000 // Batas akhir 10 Miliar NST
+	PoWTransitionSupply int64  = 5000000     // Batas transisi PoW -> PoS (5 Juta NST)
+	PoWBlockReward      int64  = 500000      // Hadiah mining PoW (500 Ribu NST/blok)
+	PoWDifficultyPrefix string = "000"       // Tingkat kesulitan hash PoW
+	MinStake            int64  = 10          // Minimal stake di era PoS
+	PoSBlockReward      int64  = 5           // Hadiah validasi blok di era PoS
+	AnnualAPRPercent    int64  = 12          // Bunga staking 12% per tahun
+	SecondsInYear       int64  = 31536000
+	MinStakeDuration    int64  = 604800      // Minimal kunci 7 hari
+	DeployContractFee   int64  = 2
+	TokenTransferFee    int64  = 1
 )
 
 type StakeInfo struct {
@@ -54,6 +58,8 @@ type Transaction struct {
 type Block struct {
 	Index        int           `json:"index"`
 	Timestamp    int64         `json:"timestamp"`
+	Consensus    string        `json:"consensus"` // "GENESIS", "PoW", atau "PoS"
+	Nonce        int64         `json:"nonce"`
 	Transactions []Transaction `json:"transactions"`
 	Validator    string        `json:"validator"`
 	PrevHash     string        `json:"prev_hash"`
@@ -80,43 +86,41 @@ func GenerateContractAddress(creator, symbol string, timestamp int64) string {
 }
 
 func CalculateHash(b Block) string {
-	record := fmt.Sprintf("%d%d%v%s%s", b.Index, b.Timestamp, b.Transactions, b.Validator, b.PrevHash)
+	record := fmt.Sprintf("%d%d%s%d%v%s%s", b.Index, b.Timestamp, b.Consensus, b.Nonce, b.Transactions, b.Validator, b.PrevHash)
 	h := sha256.New()
 	h.Write([]byte(record))
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func NewBlockchain(genesisAddress string) *Blockchain {
+// Blok #0 dimulai dengan 0 Koin (Fair Launch tanpa Pre-mine)
+func NewFairLaunchBlockchain() *Blockchain {
 	now := time.Now().Unix()
-	genesisTx := Transaction{
-		ID:        "tx_genesis_0",
-		From:      "SYSTEM",
-		To:        genesisAddress,
-		Amount:    MaxSupply,
-		Type:      "GENESIS",
-		Timestamp: now,
-	}
-
 	genesisBlock := Block{
 		Index:        0,
 		Timestamp:    now,
-		Transactions: []Transaction{genesisTx},
-		Validator:    genesisAddress,
+		Consensus:    "GENESIS",
+		Nonce:        0,
+		Transactions: []Transaction{},
+		Validator:    "SYSTEM",
 		PrevHash:     "0000000000000000000000000000000000000000000000000000000000000000",
 	}
 	genesisBlock.Hash = CalculateHash(genesisBlock)
 
-	balances := make(map[string]int64)
-	balances[genesisAddress] = MaxSupply
-
 	return &Blockchain{
 		Chain:               []Block{genesisBlock},
 		PendingTransactions: []Transaction{},
-		Balances:            balances,
+		Balances:            make(map[string]int64),
 		Stakes:              make(map[string]*StakeInfo),
 		Contracts:           make(map[string]*TokenContract),
-		TotalCirculating:    MaxSupply,
+		TotalCirculating:    0,
 	}
+}
+
+func (bc *Blockchain) CurrentConsensusMode() string {
+	if bc.TotalCirculating < PoWTransitionSupply {
+		return "PoW"
+	}
+	return "PoS"
 }
 
 func (bc *Blockchain) SaveToFile(filename string) error {
@@ -164,10 +168,20 @@ func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType, pubK
 	now := time.Now().Unix()
 
 	switch txType {
+	case "STAKE":
+		if bc.CurrentConsensusMode() == "PoW" {
+			return fmt.Errorf("staking belum aktif! Tunggu suplai mencapai %d NST (saat ini: %d NST)", PoWTransitionSupply, bc.TotalCirculating)
+		}
+		if amount < MinStake {
+			return fmt.Errorf("minimal stake adalah %d NST", MinStake)
+		}
+		if bc.Balances[from] < amount {
+			return errors.New("saldo NST tidak mencukupi untuk staking")
+		}
 	case "UNSTAKE":
 		info, exists := bc.Stakes[from]
 		if !exists || info.Amount < amount {
-			return errors.New("saldo stake tidak mencukupi untuk ditarik")
+			return errors.New("saldo stake tidak mencukupi")
 		}
 		elapsed := now - info.StartTime
 		if elapsed < MinStakeDuration {
@@ -193,22 +207,18 @@ func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType, pubK
 			return fmt.Errorf("saldo NST tidak cukup untuk Gas Fee (%d NST)", TokenTransferFee)
 		}
 	default:
-		if from != "SYSTEM" {
-			if amount <= 0 {
-				return errors.New("jumlah transaksi harus lebih dari 0")
-			}
-			if bc.Balances[from] < amount {
-				return fmt.Errorf("saldo aktif %s tidak mencukupi", from)
-			}
+		if amount <= 0 {
+			return errors.New("jumlah transaksi harus lebih dari 0")
+		}
+		if bc.Balances[from] < amount {
+			return fmt.Errorf("saldo aktif %s tidak mencukupi", from)
 		}
 	}
 
-	if from != "SYSTEM" {
-		payload := TransactionPayload(from, to, amount, txType)
-		valid, err := wallet.VerifySignature(from, pubKey, payload, signature)
-		if err != nil || !valid {
-			return errors.New("tanda tangan digital tidak valid")
-		}
+	payload := TransactionPayload(from, to, amount, txType)
+	valid, err := wallet.VerifySignature(from, pubKey, payload, signature)
+	if err != nil || !valid {
+		return errors.New("tanda tangan digital tidak valid")
 	}
 
 	if txType == "DEPLOY_TOKEN" && contractAddr == "" {
@@ -233,17 +243,41 @@ func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType, pubK
 	return nil
 }
 
-func (bc *Blockchain) CreateNewBlock(validatorAddress string) (*Block, error) {
-	if len(bc.PendingTransactions) == 0 {
-		return nil, errors.New("tidak ada transaksi tertunda untuk diproses")
-	}
-
-	stakeInfo, exists := bc.Stakes[validatorAddress]
-	if !exists || stakeInfo.Amount < MinStake {
-		return nil, fmt.Errorf("validator wajib staking minimal %d NST", MinStake)
-	}
-
+// Proses pembuatan blok otomatis menyesuaikan Era PoW atau Era PoS
+func (bc *Blockchain) MineOrValidateBlock(nodeAddress string) (*Block, error) {
+	mode := bc.CurrentConsensusMode()
 	now := time.Now().Unix()
+	prevBlock := bc.Chain[len(bc.Chain)-1]
+
+	var rewardAmount int64 = 0
+	var rewardType string = ""
+
+	if mode == "PoW" {
+		// Di Era PoW, penambang boleh menambang blok kosong untuk mencetak koin awal
+		rewardAmount = PoWBlockReward
+		rewardType = "POW_MINING_REWARD"
+	} else {
+		// Di Era PoS, wajib ada transaksi tertunda & validator wajib punya Stake >= MinStake
+		if len(bc.PendingTransactions) == 0 {
+			return nil, errors.New("era PoS aktif: tidak ada transaksi tertunda untuk divalidasi")
+		}
+		var pendingStake int64 = 0
+		for _, tx := range bc.PendingTransactions {
+			if tx.Type == "STAKE" && tx.From == nodeAddress {
+				pendingStake += tx.Amount
+			}
+		}
+		var currentStake int64 = 0
+		if stakeInfo, exists := bc.Stakes[nodeAddress]; exists {
+			currentStake = stakeInfo.Amount
+		}
+		if currentStake+pendingStake < MinStake {
+			return nil, fmt.Errorf("era PoS aktif: node wajib melakukan STAKE minimal %d NST sebelum memvalidasi blok", MinStake)
+		}
+		rewardAmount = PoSBlockReward
+		rewardType = "POS_VALIDATOR_REWARD"
+	}
+
 	var totalGasCollected int64 = 0
 	for _, tx := range bc.PendingTransactions {
 		if tx.Type == "DEPLOY_TOKEN" {
@@ -253,26 +287,51 @@ func (bc *Blockchain) CreateNewBlock(validatorAddress string) (*Block, error) {
 		}
 	}
 
-	rewardTx := Transaction{
-		ID:        fmt.Sprintf("tx_%d_reward", len(bc.Chain)),
-		From:      "SYSTEM",
-		To:        validatorAddress,
-		Amount:    BlockReward + totalGasCollected,
-		Type:      "REWARD",
-		Timestamp: now,
+	// Cek batas maksimal suplai 10 Miliar NST
+	if bc.TotalCirculating+rewardAmount > MaxSupply {
+		rewardAmount = MaxSupply - bc.TotalCirculating
 	}
-	allTransactions := append(bc.PendingTransactions, rewardTx)
 
-	prevBlock := bc.Chain[len(bc.Chain)-1]
+	var allTransactions []Transaction
+	allTransactions = append(allTransactions, bc.PendingTransactions...)
+
+	if rewardAmount+totalGasCollected > 0 {
+		rewardTx := Transaction{
+			ID:        fmt.Sprintf("tx_%d_reward", len(bc.Chain)),
+			From:      "SYSTEM",
+			To:        nodeAddress,
+			Amount:    rewardAmount + totalGasCollected,
+			Type:      rewardType,
+			Timestamp: now,
+		}
+		allTransactions = append(allTransactions, rewardTx)
+	}
+
 	newBlock := Block{
 		Index:        prevBlock.Index + 1,
 		Timestamp:    now,
+		Consensus:    mode,
+		Nonce:        0,
 		Transactions: allTransactions,
-		Validator:    validatorAddress,
+		Validator:    nodeAddress,
 		PrevHash:     prevBlock.Hash,
 	}
-	newBlock.Hash = CalculateHash(newBlock)
 
+	// Jika Era PoW, cari Nonce sampai Hash diawali "000"
+	if mode == "PoW" {
+		for {
+			hash := CalculateHash(newBlock)
+			if strings.HasPrefix(hash, PoWDifficultyPrefix) {
+				newBlock.Hash = hash
+				break
+			}
+			newBlock.Nonce++
+		}
+	} else {
+		newBlock.Hash = CalculateHash(newBlock)
+	}
+
+	// Eksekusi perubahan saldo
 	for _, tx := range allTransactions {
 		switch tx.Type {
 		case "STAKE":
@@ -284,6 +343,9 @@ func (bc *Blockchain) CreateNewBlock(validatorAddress string) (*Block, error) {
 			bc.Stakes[tx.From].StartTime = tx.Timestamp
 		case "UNSTAKE":
 			aprReward := bc.CalculateStakeReward(tx.From, tx.Timestamp)
+			if bc.TotalCirculating+aprReward > MaxSupply {
+				aprReward = MaxSupply - bc.TotalCirculating
+			}
 			bc.Stakes[tx.From].Amount -= tx.Amount
 			bc.Balances[tx.From] += (tx.Amount + aprReward)
 			bc.TotalCirculating += aprReward
@@ -304,13 +366,11 @@ func (bc *Blockchain) CreateNewBlock(validatorAddress string) (*Block, error) {
 			contract := bc.Contracts[tx.ContractAddress]
 			contract.Balances[tx.From] -= tx.Amount
 			contract.Balances[tx.To] += tx.Amount
-		case "REWARD":
+		case "POW_MINING_REWARD", "POS_VALIDATOR_REWARD":
 			bc.Balances[tx.To] += tx.Amount
-			bc.TotalCirculating += BlockReward
+			bc.TotalCirculating += rewardAmount
 		default:
-			if tx.From != "SYSTEM" {
-				bc.Balances[tx.From] -= tx.Amount
-			}
+			bc.Balances[tx.From] -= tx.Amount
 			bc.Balances[tx.To] += tx.Amount
 		}
 	}

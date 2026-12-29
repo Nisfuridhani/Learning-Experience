@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nusantara Chain v2</title>
+  <style>
+    * { box-sizing: border-box; font-family: sans-serif; }
+    body { background: #0f172a; color: #e2e8f0; margin: 0; padding: 16px; }
+    .card { background: #1e293b; border-radius: 12px; padding: 16px; margin-bottom: 16px; border: 1px solid #334155; }
+    h1 { font-size: 1.3rem; color: #38bdf8; margin: 0 0 4px 0; }
+    h2 { font-size: 1rem; margin: 0 0 10px 0; color: #f8fafc; }
+    .row { display: flex; justify-content: space-between; margin: 6px 0; font-size: 0.9rem; }
+    .addr { font-family: monospace; font-size: 0.75rem; word-break: break-all; background: #0f172a; padding: 8px; border-radius: 6px; color: #a5f3fc; }
+    input, select, button { width: 100%; padding: 12px; margin-top: 8px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; font-size: 1rem; }
+    button { background: #0284c7; border: none; font-weight: bold; }
+    .green { background: #16a34a; }
+    .amber { background: #d97706; }
+    #logBox { padding: 12px; border-radius: 8px; margin-top: 10px; font-size: 0.9rem; background: #334155; color: #fde047; }
+  </style>
+</head>
+<body>
+  <h1>Nusantara Chain (NST)</h1>
+  <div style="font-size:0.85rem; color:#94a3b8; margin-bottom:14px;">Mode: <strong id="mode">-</strong> • Suplai: <span id="sup">0</span> NST</div>
+
+  <div class="card">
+    <h2>Dompet Node Anda</h2>
+    <div class="addr" id="addr">Memuat...</div>
+    <div class="row"><span>Saldo Aktif:</span><strong id="bal" style="color:#38bdf8">0 NST</strong></div>
+    <div class="row"><span>Saldo Stake:</span><strong id="stk" style="color:#4ade80">0 NST</strong></div>
+    <div id="tokList"></div>
+  </div>
+
+  <div class="card">
+    <h2>Transaksi & Staking</h2>
+    <div id="logBox">Status: Siap menerima perintah.</div>
+    <select id="tType" onchange="ubahForm()">
+      <option value="STAKE">1. STAKE (Kunci Koin Validator)</option>
+      <option value="TRANSFER">2. TRANSFER (Kirim NST ke Alamat Lain)</option>
+      <option value="DEPLOY_TOKEN">3. BUAT TOKEN KONTRAK (Gas: 2 NST)</option>
+      <option value="TRANSFER_TOKEN">4. KIRIM TOKEN KONTRAK (Gas: 1 NST)</option>
+      <option value="UNSTAKE">5. UNSTAKE (Tarik Stake + Bunga)</option>
+    </select>
+    <input type="text" id="tTo" placeholder="Alamat Tujuan (NST...)" style="display:none">
+    <input type="text" id="tContract" placeholder="Alamat Smart Contract (0xNST...)" style="display:none">
+    <input type="text" id="tName" placeholder="Nama Token (cth: Nusantara Gold)" style="display:none">
+    <input type="text" id="tSym" placeholder="Simbol Token (cth: NSTG)" style="display:none">
+    <input type="number" id="tAmt" placeholder="Jumlah (contoh: 100)">
+    <input type="password" id="tPass" autocomplete="new-password" placeholder="Ketik Password Node Anda">
+    <button type="button" onclick="kirimTx()">Kirim ke Mempool</button>
+    <button type="button" class="green" onclick="mineBlok()">Validasi Blok Baru (Mine)</button>
+  </div>
+
+  <div class="card">
+    <h2>Daftar Smart Contract (<span id="cCount">0</span>)</h2>
+    <div id="cList">-</div>
+  </div>
+
+  <div class="card">
+    <h2>Riwayat Blok (<span id="bCount">0</span>)</h2>
+    <div id="bList">-</div>
+  </div>
+
+<script>
+function log(pesan) {
+  document.getElementById('logBox').innerText = pesan;
+}
+
+function ubahForm() {
+  var v = document.getElementById('tType').value;
+  document.getElementById('tTo').style.display = (v === 'TRANSFER' || v === 'TRANSFER_TOKEN') ? 'block' : 'none';
+  document.getElementById('tContract').style.display = (v === 'TRANSFER_TOKEN') ? 'block' : 'none';
+  document.getElementById('tName').style.display = (v === 'DEPLOY_TOKEN') ? 'block' : 'none';
+  document.getElementById('tSym').style.display = (v === 'DEPLOY_TOKEN') ? 'block' : 'none';
+}
+
+function kirimTx() {
+  log('Memproses pengiriman ke Mempool...');
+  var payload = {
+    type: document.getElementById('tType').value,
+    to: document.getElementById('tTo').value.trim(),
+    contract_address: document.getElementById('tContract').value.trim(),
+    token_name: document.getElementById('tName').value.trim(),
+    token_symbol: document.getElementById('tSym').value.trim().toUpperCase(),
+    amount: parseInt(document.getElementById('tAmt').value) || 0,
+    password: document.getElementById('tPass').value.trim()
+  };
+
+  fetch('/tx/send', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  }).then(function(res) {
+    return res.text().then(function(txt) {
+      if (res.ok) {
+        log('SUKSES: Transaksi masuk Mempool! Sekarang klik tombol hijau Validasi Blok Baru.');
+        document.getElementById('tAmt').value = '';
+        document.getElementById('tPass').value = '';
+      } else {
+        log('GAGAL: ' + txt);
+      }
+    });
+  }).catch(function(err) {
+    log('ERROR JARINGAN: ' + err);
+  });
+}
+
+function mineBlok() {
+  log('Memvalidasi blok baru...');
+  fetch('/mine', { method: 'POST' }).then(function(res) {
+    return res.text().then(function(txt) {
+      if (res.ok) {
+        log('BERHASIL: Blok baru telah tercipta!');
+        muatData();
+      } else {
+        log('GAGAL MINE: ' + txt);
+      }
+    });
+  });
+}
+
+function muatData() {
+  fetch('/balance').then(function(r) { return r.json(); }).then(function(d) {
+    document.getElementById('addr').innerText = d.address;
+    document.getElementById('bal').innerText = d.active_balance.toLocaleString('id-ID') + ' NST';
+    document.getElementById('stk').innerText = d.staked_balance.toLocaleString('id-ID') + ' NST';
+    document.getElementById('mode').innerText = d.consensus_mode;
+    document.getElementById('sup').innerText = d.total_circulating.toLocaleString('id-ID');
+    var th = '';
+    if (d.tokens) {
+      d.tokens.forEach(function(t) {
+        th += '<div class="row"><span>Token ' + t.name + ':</span><strong style="color:#fbbf24">' + t.balance.toLocaleString('id-ID') + ' ' + t.symbol + '</strong></div>';
+      });
+    }
+    document.getElementById('tokList').innerHTML = th;
+  });
+
+  fetch('/contracts').then(function(r) { return r.json(); }).then(function(c) {
+    var keys = Object.keys(c);
+    document.getElementById('cCount').innerText = keys.length;
+    var html = '';
+    keys.forEach(function(k) {
+      html += '<div style="margin-bottom:8px; border-bottom:1px solid #334155; padding-bottom:6px;"><strong>' + c[k].name + ' (' + c[k].symbol + ')</strong><div class="addr" style="color:#fcd34d">' + c[k].contract_address + '</div></div>';
+    });
+    document.getElementById('cList').innerHTML = html || 'Belum ada token kontrak.';
+  });
+
+  fetch('/chain').then(function(r) { return r.json(); }).then(function(d) {
+    document.getElementById('bCount').innerText = d.length;
+    var html = '';
+    d.chain.slice().reverse().forEach(function(b) {
+      html += '<div style="margin-bottom:8px; border-left:3px solid #38bdf8; padding-left:8px;"><strong>Blok #' + b.index + ' (' + b.consensus + ')</strong> • ' + b.transactions.length + ' Tx</div>';
+    });
+    document.getElementById('bList').innerHTML = html;
+  });
+}
+
+muatData();
+</script>
+</body>
+</html>

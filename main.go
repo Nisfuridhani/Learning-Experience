@@ -14,7 +14,7 @@ import (
 
 const (
 	DataFile     = "chain_data.json"
-	KeystoreFile = "genesis.keystore"
+	NodeKeystore = "node_founder.keystore"
 )
 
 var (
@@ -24,46 +24,28 @@ var (
 )
 
 func main() {
-	// Hapus file wallet lama yang tidak terenkripsi jika masih ada
-	os.Remove("genesis.wallet")
+	if _, err := os.Stat(NodeKeystore); os.IsNotExist(err) {
+		fmt.Println("=== Nusantara Chain: Inisialisasi Fair Launch (0 Pre-mine) ===")
+		nodePassword = readHiddenPassword("Buat Password Dompet Penambang/Validator (min. 6 karakter)")
+		w, _ := wallet.NewWallet()
+		w.SaveEncrypted(NodeKeystore, nodePassword)
+		nodeWallet = w
 
-	if _, err := os.Stat(KeystoreFile); os.IsNotExist(err) {
-		fmt.Println("=== Buat Password Baru untuk Dompet Genesis ===")
-		fmt.Print("Masukkan Password (minimal 6 karakter): ")
-		fmt.Scanln(&nodePassword)
-
-		newW, err := wallet.NewWallet()
-		if err != nil {
-			log.Fatal(err)
-		}
-		if err := newW.SaveEncrypted(KeystoreFile, nodePassword); err != nil {
-			log.Fatal("Gagal mengenkripsi dompet:", err)
-		}
-		nodeWallet = newW
-		// Reset chain_data.json agar selaras dengan alamat Genesis baru yang aman
-		os.Remove(DataFile)
-		fmt.Println("[AMAN] Dompet Genesis baru berhasil dibuat & dienkripsi AES-256!")
+		bc = blockchain.NewFairLaunchBlockchain()
+		bc.SaveToFile(DataFile)
+		fmt.Printf("\n[OK] Blok #0 tercipta dengan 0 NST. Alamat Anda: %s\n", nodeWallet.Address)
+		fmt.Println("[INFO] Jaringan dimulai pada ERA PoW. Tambang hingga 5.000.000 NST untuk membuka Era Staking (PoS)!")
 	} else {
-		fmt.Print("Masukkan Password Dompet Genesis untuk membuka node: ")
-		fmt.Scanln(&nodePassword)
-		w, err := wallet.LoadEncrypted(KeystoreFile, nodePassword)
+		nodePassword = readHiddenPassword("Masukkan Password Dompet Node")
+		w, err := wallet.LoadEncrypted(NodeKeystore, nodePassword)
 		if err != nil {
 			log.Fatal(err)
 		}
 		nodeWallet = w
-		fmt.Println("[OK] Dompet berhasil dibuka!")
-	}
-
-	var err error
-	bc, err = blockchain.LoadBlockchainFromFile(DataFile)
-	if err != nil {
-		bc = blockchain.NewBlockchain(nodeWallet.Address)
-		bc.Stakes[nodeWallet.Address] = &blockchain.StakeInfo{
-			Amount:    100,
-			StartTime: time.Now().Unix() - blockchain.MinStakeDuration,
+		bc, err = blockchain.LoadBlockchainFromFile(DataFile)
+		if err != nil {
+			log.Fatal(err)
 		}
-		bc.Balances[nodeWallet.Address] -= 100
-		bc.SaveToFile(DataFile)
 	}
 
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -71,10 +53,9 @@ func main() {
 			http.NotFound(w, r)
 			return
 		}
-		http.ServeFile(w, r, "web/index.html")
+		http.ServeFile(w, r, "web/dashboard.html")
 	})
 
-	// Generate dompet baru terenkripsi dengan password
 	http.HandleFunc("/wallet/new", func(w http.ResponseWriter, r *http.Request) {
 		pass := r.URL.Query().Get("password")
 		if len(pass) < 6 {
@@ -82,11 +63,7 @@ func main() {
 			return
 		}
 		newW, _ := wallet.NewWallet()
-		encKey, err := wallet.EncryptPrivateKey(newW.PrivateKey, pass)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
+		encKey, _ := wallet.EncryptPrivateKey(newW.PrivateKey, pass)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
 			"address":       newW.Address,
@@ -103,9 +80,13 @@ func main() {
 	http.HandleFunc("/chain", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"valid":  bc.IsChainValid(),
-			"length": len(bc.Chain),
-			"chain":  bc.Chain,
+			"valid":             bc.IsChainValid(),
+			"length":            len(bc.Chain),
+			"consensus_mode":    bc.CurrentConsensusMode(),
+			"total_circulating": bc.TotalCirculating,
+			"transition_target": blockchain.PoWTransitionSupply,
+			"max_supply":        blockchain.MaxSupply,
+			"chain":             bc.Chain,
 		})
 	})
 
@@ -131,15 +112,16 @@ func main() {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"address":        addr,
-			"active_balance": bc.Balances[addr],
-			"staked_balance": staked,
-			"est_apr_reward": bc.CalculateStakeReward(addr, time.Now().Unix()),
-			"tokens":         tokenHoldings,
+			"address":           addr,
+			"active_balance":    bc.Balances[addr],
+			"staked_balance":    staked,
+			"est_apr_reward":    bc.CalculateStakeReward(addr, time.Now().Unix()),
+			"consensus_mode":    bc.CurrentConsensusMode(),
+			"total_circulating": bc.TotalCirculating,
+			"tokens":            tokenHoldings,
 		})
 	})
 
-	// Transaksi wajib menggunakan Password (bukan menampilkan Private Key)
 	http.HandleFunc("/tx/send", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Password        string `json:"password"`
@@ -158,21 +140,15 @@ func main() {
 
 		var senderWallet *wallet.Wallet
 		if req.EncryptedKey != "" {
-			// Buka dompet user lain menggunakan keystore terenkripsi + passwordnya
 			privHex, err := wallet.DecryptPrivateKey(req.EncryptedKey, req.Password)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusUnauthorized)
 				return
 			}
-			senderWallet, err = wallet.WalletFromPrivateKey(privHex)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusUnauthorized)
-				return
-			}
+			senderWallet, _ = wallet.WalletFromPrivateKey(privHex)
 		} else {
-			// Verifikasi password untuk dompet node utama
 			if req.Password != nodePassword {
-				http.Error(w, "Password dompet salah! Transaksi ditolak.", http.StatusUnauthorized)
+				http.Error(w, "Password dompet salah!", http.StatusUnauthorized)
 				return
 			}
 			senderWallet = nodeWallet
@@ -188,35 +164,44 @@ func main() {
 		payload := blockchain.TransactionPayload(senderWallet.Address, req.To, req.Amount, req.Type)
 		sig, _ := senderWallet.SignData(payload)
 
-		err = bc.AddTransaction(senderWallet.Address, req.To, req.Amount, req.Type, senderWallet.PublicKey, sig, req.ContractAddress, req.TokenName, req.TokenSymbol)
+		err := bc.AddTransaction(senderWallet.Address, req.To, req.Amount, req.Type, senderWallet.PublicKey, sig, req.ContractAddress, req.TokenName, req.TokenSymbol)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		bc.SaveToFile(DataFile)
-
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
 			"status":  "success",
-			"message": fmt.Sprintf("Tanda tangan terverifikasi untuk %s... Masuk Mempool!", senderWallet.Address[:12]),
+			"message": "Transaksi masuk ke Mempool!",
 		})
 	})
 
 	http.HandleFunc("/mine", func(w http.ResponseWriter, r *http.Request) {
-		block, err := bc.CreateNewBlock(nodeWallet.Address)
+		prevMode := bc.CurrentConsensusMode()
+		block, err := bc.MineOrValidateBlock(nodeWallet.Address)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		bc.SaveToFile(DataFile)
+		newMode := bc.CurrentConsensusMode()
+
+		msg := fmt.Sprintf("Blok #%d (%s) berhasil dicetak!", block.Index, block.Consensus)
+		if prevMode == "PoW" && newMode == "PoS" {
+			msg = "THE MERGE TERCAPAI! Target 5.000.000 NST terpenuhi. PoW dihentikan permanen -> Beralih ke Proof of Stake (PoS)!"
+		}
+
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"status": "success",
-			"block":  block,
+			"status":  "success",
+			"message": msg,
+			"mode":    newMode,
+			"block":   block,
 		})
 	})
 
-	fmt.Println("=== Nusantara Chain (NST) Mode Aman (Encrypted Keystore) ===")
-	fmt.Println("Buka di Browser HP: http://localhost:8080")
-	log.Fatal(http.ListenAndServe(":8080", nil))
+	fmt.Println("=== Nusantara Chain (NST) Hybrid PoW -> PoS Aktif ===")
+	fmt.Println("Buka di Browser HP: http://localhost:8081")
+	log.Fatal(http.ListenAndServe(":8081", nil))
 }

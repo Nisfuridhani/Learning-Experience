@@ -2,32 +2,264 @@
   "chain": [
     {
       "index": 0,
-      "timestamp": 1798521613,
+      "timestamp": 1798524433,
+      "consensus": "GENESIS",
+      "nonce": 0,
+      "transactions": [],
+      "validator": "SYSTEM",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "9e664a78c4e885bdd0bdbbfef478e493496d82db1c414ceb1383e56319091448"
+    },
+    {
+      "index": 1,
+      "timestamp": 1798524481,
+      "consensus": "PoW",
+      "nonce": 2452,
       "transactions": [
         {
-          "id": "tx_genesis_0",
+          "id": "tx_1_reward",
           "from": "SYSTEM",
-          "to": "NST70c48d81b1e8cfac68a364cade842e9ce185a86c",
-          "amount": 10000000000,
-          "type": "GENESIS",
-          "timestamp": 1798521613
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 500000,
+          "type": "POW_MINING_REWARD",
+          "timestamp": 1798524481
         }
       ],
-      "validator": "NST70c48d81b1e8cfac68a364cade842e9ce185a86c",
-      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-      "hash": "8a6e43fbe5bb68fa9fed2dfc18aee6c0fae2637d1f96a0727ad99aeb7f4513fc"
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "9e664a78c4e885bdd0bdbbfef478e493496d82db1c414ceb1383e56319091448",
+      "hash": "000983e104d1b5ab780243b2b4d3f6fc61ab8062d2989ecba7f21adc4a5569b9"
+    },
+    {
+      "index": 2,
+      "timestamp": 1798524500,
+      "consensus": "PoW",
+      "nonce": 15,
+      "transactions": [
+        {
+          "id": "tx_2_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 500000,
+          "type": "POW_MINING_REWARD",
+          "timestamp": 1798524500
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "000983e104d1b5ab780243b2b4d3f6fc61ab8062d2989ecba7f21adc4a5569b9",
+      "hash": "000f1b956ae7ca632b54d8c981d1946bf85cac552be472d7fa356e968e33e6cb"
+    },
+    {
+      "index": 3,
+      "timestamp": 1798524504,
+      "consensus": "PoW",
+      "nonce": 4106,
+      "transactions": [
+        {
+          "id": "tx_3_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 500000,
+          "type": "POW_MINING_REWARD",
+          "timestamp": 1798524504
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "000f1b956ae7ca632b54d8c981d1946bf85cac552be472d7fa356e968e33e6cb",
+      "hash": "000357729c9a2c8a82665d93622253ae6b9070b1b960e230a84b8e0f4701d53a"
+    },
+    {
+      "index": 4,
+      "timestamp": 1798524515,
+      "consensus": "PoW",
+      "nonce": 500,
+      "transactions": [
+        {
+          "id": "tx_4_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 500000,
+          "type": "POW_MINING_REWARD",
+          "timestamp": 1798524515
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "000357729c9a2c8a82665d93622253ae6b9070b1b960e230a84b8e0f4701d53a",
+      "hash": "0001ad3f9d3f73123ad81d694a5bf88394f02ee4f082286b9e61f169fed53670"
+    },
+    {
+      "index": 5,
+      "timestamp": 1798524516,
+      "consensus": "PoW",
+      "nonce": 890,
+      "transactions": [
+        {
+          "id": "tx_5_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 500000,
+          "type": "POW_MINING_REWARD",
+          "timestamp": 1798524516
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "0001ad3f9d3f73123ad81d694a5bf88394f02ee4f082286b9e61f169fed53670",
+      "hash": "000249811aabadf053a846735a288ccdf15e01caf950247160ae81243272f023"
+    },
+    {
+      "index": 6,
+      "timestamp": 1798524517,
+      "consensus": "PoW",
+      "nonce": 5820,
+      "transactions": [
+        {
+          "id": "tx_6_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 500000,
+          "type": "POW_MINING_REWARD",
+          "timestamp": 1798524517
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "000249811aabadf053a846735a288ccdf15e01caf950247160ae81243272f023",
+      "hash": "000b4575645ae782fc3aca9c4732847c6e7e7712dc558d47f60233d6b26c8eb7"
+    },
+    {
+      "index": 7,
+      "timestamp": 1798524518,
+      "consensus": "PoW",
+      "nonce": 2547,
+      "transactions": [
+        {
+          "id": "tx_7_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 500000,
+          "type": "POW_MINING_REWARD",
+          "timestamp": 1798524518
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "000b4575645ae782fc3aca9c4732847c6e7e7712dc558d47f60233d6b26c8eb7",
+      "hash": "000de5251d5ae05151f847e71671f0f4cb7d83cd2d79e7b3ff536d071b1c5144"
+    },
+    {
+      "index": 8,
+      "timestamp": 1798524519,
+      "consensus": "PoW",
+      "nonce": 105,
+      "transactions": [
+        {
+          "id": "tx_8_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 500000,
+          "type": "POW_MINING_REWARD",
+          "timestamp": 1798524519
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "000de5251d5ae05151f847e71671f0f4cb7d83cd2d79e7b3ff536d071b1c5144",
+      "hash": "000b647e954707b2076caa17e9472bcda879640c4d587537cd79a2fb3255c9ce"
+    },
+    {
+      "index": 9,
+      "timestamp": 1798524520,
+      "consensus": "PoW",
+      "nonce": 2124,
+      "transactions": [
+        {
+          "id": "tx_9_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 500000,
+          "type": "POW_MINING_REWARD",
+          "timestamp": 1798524520
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "000b647e954707b2076caa17e9472bcda879640c4d587537cd79a2fb3255c9ce",
+      "hash": "000040b46ca3ef305c160d393ab0abc7204c866ed5abc6026c6cfdfe345702de"
+    },
+    {
+      "index": 10,
+      "timestamp": 1798524521,
+      "consensus": "PoW",
+      "nonce": 1611,
+      "transactions": [
+        {
+          "id": "tx_10_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 500000,
+          "type": "POW_MINING_REWARD",
+          "timestamp": 1798524521
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "000040b46ca3ef305c160d393ab0abc7204c866ed5abc6026c6cfdfe345702de",
+      "hash": "000a8855f44c61adeac8da1113fa95e00ce5b20684f3eeb486358f26b3b6e8c8"
+    },
+    {
+      "index": 11,
+      "timestamp": 1798528177,
+      "consensus": "PoS",
+      "nonce": 0,
+      "transactions": [
+        {
+          "id": "tx_11_1",
+          "from": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 100,
+          "type": "STAKE",
+          "timestamp": 1798527778,
+          "public_key": "ffb5e9cefc6bbdcb92ccf05c4ae23c19915bf64a96c3d848e5b5c104527e49cd2748e4f4e30a2bbe3cc3a1db771c3342cb68815b7e9aa3362bfc18dea7d9f4c8",
+          "signature": "85505c8d0c3d77efab01d7d325d2880813186d009aa97e89a192cdcf3b0734e95fceffe7c41d20b361790f122a7b8c500cf6ad8a68ae017d130836523130189e"
+        },
+        {
+          "id": "tx_11_2",
+          "from": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 100,
+          "type": "STAKE",
+          "timestamp": 1798528015,
+          "public_key": "ffb5e9cefc6bbdcb92ccf05c4ae23c19915bf64a96c3d848e5b5c104527e49cd2748e4f4e30a2bbe3cc3a1db771c3342cb68815b7e9aa3362bfc18dea7d9f4c8",
+          "signature": "d2b0cba90101a02c71235dfb2ffce868991175f64da4b055167b1a36209bfe58d7539c09849031144c192f7460c67e184dd094ca60506d0019d68748533ce006"
+        },
+        {
+          "id": "tx_11_3",
+          "from": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 100,
+          "type": "STAKE",
+          "timestamp": 1798528174,
+          "public_key": "ffb5e9cefc6bbdcb92ccf05c4ae23c19915bf64a96c3d848e5b5c104527e49cd2748e4f4e30a2bbe3cc3a1db771c3342cb68815b7e9aa3362bfc18dea7d9f4c8",
+          "signature": "d137bb22bce58d4f2834bd91f1016085e7390baaffdedce569ac9f115568ce8ec3ea9948ca34991302de41b38cbb17d3c6611e406a5163ebecbfd3c07fb2591b"
+        },
+        {
+          "id": "tx_11_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 5,
+          "type": "POS_VALIDATOR_REWARD",
+          "timestamp": 1798528177
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "000a8855f44c61adeac8da1113fa95e00ce5b20684f3eeb486358f26b3b6e8c8",
+      "hash": "61cf5656a2a825f178f64db858b9ce0e3d0b616863699195f340a6077daf5148"
     }
   ],
   "pending_transactions": [],
   "balances": {
-    "NST70c48d81b1e8cfac68a364cade842e9ce185a86c": 9999999900
+    "NST5057dfb458703f175c91eba39b079e5545680a2d": 4999705
   },
   "stakes": {
-    "NST70c48d81b1e8cfac68a364cade842e9ce185a86c": {
-      "amount": 100,
-      "start_time": 1797916813
+    "NST5057dfb458703f175c91eba39b079e5545680a2d": {
+      "amount": 300,
+      "start_time": 1798528174
     }
   },
   "contracts": {},
-  "total_circulating": 10000000000
+  "total_circulating": 5000005
 }
