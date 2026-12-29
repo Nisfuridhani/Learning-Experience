@@ -17,12 +17,12 @@ func main() {
 
 	fmt.Println("Alamat Dompet (Address) :", w.Address)
 	fmt.Println("Kunci Publik (Public)   :", w.PublicKey[:32]+"...")
-	fmt.Println("Kunci Privat (Private)  :", w.PrivateKey[:6]+"..."+w.PrivateKey[len(w.PrivateKey)-6:][:6]+"..."+w.PrivateKey[:6]+"..."+w.PrivateKey[len(w.PrivateKey)-6:][len(w.PrivateKey[:6]+"..."+w.PrivateKey[len(w.PrivateKey)-6:])-6:])
+	fmt.Println("Kunci Privat (Private)  : [TERSEMBUNYI DEMI KEAMANAN]")
 
 	err = w.SaveToFile("genesis.wallet")
 	if err != nil {
 		log.Fatal("Gagal menyimpan dompet:", err)
 	}
 
-	fmt.Println("\n[SUKSES] Dompet tersimpan aman di 'genesis.wallet' (tidak akan di-push ke GitHub).")
+	fmt.Println("\n[SUKSES] Dompet baru tersimpan aman di 'genesis.wallet'.")
 }
