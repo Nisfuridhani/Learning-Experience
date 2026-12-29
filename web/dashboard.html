@@ -93,7 +93,7 @@ function kirimTx() {
   }).then(function(res) {
     return res.text().then(function(txt) {
       if (res.ok) {
-        log('SUKSES: Transaksi masuk Mempool! Sekarang klik tombol hijau Validasi Blok Baru.');
+        var d = JSON.parse(txt); log(d.message); muatData();
         document.getElementById('tAmt').value = '';
         document.getElementById('tPass').value = '';
       } else {

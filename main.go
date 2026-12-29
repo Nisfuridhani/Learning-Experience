@@ -169,11 +169,18 @@ func main() {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		// Auto-Mine otomatis di Era PoS agar transaksi langsung dikonfirmasi 1 klik
+		msg := "Transaksi masuk ke Mempool!"
+		if bc.CurrentConsensusMode() == "PoS" {
+			if block, errMine := bc.MineOrValidateBlock(nodeWallet.Address); errMine == nil {
+				msg = fmt.Sprintf("Transaksi SUKSES & langsung sah di Blok #%d!", block.Index)
+			}
+		}
 		bc.SaveToFile(DataFile)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
 			"status":  "success",
-			"message": "Transaksi masuk ke Mempool!",
+			"message": msg,
 		})
 	})
 

@@ -248,11 +248,43 @@
       "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
       "prev_hash": "000a8855f44c61adeac8da1113fa95e00ce5b20684f3eeb486358f26b3b6e8c8",
       "hash": "61cf5656a2a825f178f64db858b9ce0e3d0b616863699195f340a6077daf5148"
+    },
+    {
+      "index": 12,
+      "timestamp": 1798528886,
+      "consensus": "PoS",
+      "nonce": 0,
+      "transactions": [
+        {
+          "id": "tx_12_1",
+          "from": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 100,
+          "type": "DEPLOY_TOKEN",
+          "timestamp": 1798528886,
+          "public_key": "ffb5e9cefc6bbdcb92ccf05c4ae23c19915bf64a96c3d848e5b5c104527e49cd2748e4f4e30a2bbe3cc3a1db771c3342cb68815b7e9aa3362bfc18dea7d9f4c8",
+          "signature": "c787c730b3c53294aa7acd73fe0d505bbadaadf08ad34f1074d9b5b5f16e276073644e2cb77fd8681c500580c713914496769007c86bddc991a53fedc52b580d",
+          "contract_address": "0xNST6812f66190428e7d2345066c0b3910a56d90",
+          "token_name": "Nusantara",
+          "token_symbol": "NTR"
+        },
+        {
+          "id": "tx_12_reward",
+          "from": "SYSTEM",
+          "to": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+          "amount": 7,
+          "type": "POS_VALIDATOR_REWARD",
+          "timestamp": 1798528886
+        }
+      ],
+      "validator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "prev_hash": "61cf5656a2a825f178f64db858b9ce0e3d0b616863699195f340a6077daf5148",
+      "hash": "197db55e27f9248801e792d3ca706227cbb7824344724278fa2a0327d24badb2"
     }
   ],
   "pending_transactions": [],
   "balances": {
-    "NST5057dfb458703f175c91eba39b079e5545680a2d": 4999705
+    "NST5057dfb458703f175c91eba39b079e5545680a2d": 4999710
   },
   "stakes": {
     "NST5057dfb458703f175c91eba39b079e5545680a2d": {
@@ -260,6 +292,17 @@
       "start_time": 1798528174
     }
   },
-  "contracts": {},
-  "total_circulating": 5000005
+  "contracts": {
+    "0xNST6812f66190428e7d2345066c0b3910a56d90": {
+      "contract_address": "0xNST6812f66190428e7d2345066c0b3910a56d90",
+      "name": "Nusantara",
+      "symbol": "NTR",
+      "total_supply": 100,
+      "creator": "NST5057dfb458703f175c91eba39b079e5545680a2d",
+      "balances": {
+        "NST5057dfb458703f175c91eba39b079e5545680a2d": 100
+      }
+    }
+  },
+  "total_circulating": 5000010
 }
