@@ -12,10 +12,18 @@ import (
 )
 
 const (
-	MaxSupply   int64 = 10000000000
-	MinStake    int64 = 10
-	BlockReward int64 = 5
+	MaxSupply        int64 = 10000000000 // 10 Miliar NST
+	MinStake         int64 = 10          // Minimal 10 NST
+	BlockReward      int64 = 5           // Reward tetap per validasi blok
+	AnnualAPRPercent int64 = 12          // Bunga staking 12% per tahun
+	SecondsInYear    int64 = 31536000    // 365 hari dalam detik
+	MinStakeDuration int64 = 604800      // Minimal kunci 7 hari (604.800 detik)
 )
+
+type StakeInfo struct {
+	Amount    int64 `json:"amount"`
+	StartTime int64 `json:"start_time"`
+}
 
 type Transaction struct {
 	ID        string `json:"id"`
@@ -38,10 +46,11 @@ type Block struct {
 }
 
 type Blockchain struct {
-	Chain               []Block          `json:"chain"`
-	PendingTransactions []Transaction    `json:"pending_transactions"`
-	Balances            map[string]int64 `json:"balances"`
-	StakedBalances      map[string]int64 `json:"staked_balances"`
+	Chain               []Block               `json:"chain"`
+	PendingTransactions []Transaction         `json:"pending_transactions"`
+	Balances            map[string]int64      `json:"balances"`
+	Stakes              map[string]*StakeInfo `json:"stakes"`
+	TotalCirculating    int64                 `json:"total_circulating"`
 }
 
 func TransactionPayload(from, to string, amount int64, txType string) string {
@@ -82,26 +91,49 @@ func NewBlockchain(genesisAddress string) *Blockchain {
 		Chain:               []Block{genesisBlock},
 		PendingTransactions: []Transaction{},
 		Balances:            balances,
-		StakedBalances:      make(map[string]int64),
+		Stakes:              make(map[string]*StakeInfo),
+		TotalCirculating:    MaxSupply,
 	}
 }
 
+// Hitung bunga APR berdasarkan jumlah stake dan durasi (dalam detik)
+func (bc *Blockchain) CalculateStakeReward(address string, currentTime int64) int64 {
+	info, exists := bc.Stakes[address]
+	if !exists || info.Amount <= 0 {
+		return 0
+	}
+	duration := currentTime - info.StartTime
+	if duration <= 0 {
+		return 0
+	}
+	// Rumus: (Amount * APR * Duration) / (100 * SecondsInYear)
+	reward := (info.Amount * AnnualAPRPercent * duration) / (100 * SecondsInYear)
+	return reward
+}
+
 func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType, pubKey, signature string) error {
-	if amount <= 0 {
-		return errors.New("jumlah transaksi harus lebih dari 0")
+	now := time.Now().Unix()
+
+	if txType == "UNSTAKE" {
+		info, exists := bc.Stakes[from]
+		if !exists || info.Amount < amount {
+			return errors.New("saldo stake tidak mencukupi untuk ditarik")
+		}
+		elapsed := now - info.StartTime
+		if elapsed < MinStakeDuration {
+			sisaHari := float64(MinStakeDuration-elapsed) / 86400.0
+			return fmt.Errorf("masa kunci stake belum selesai! Tersisa %.2f hari lagi", sisaHari)
+		}
+	} else if from != "SYSTEM" {
+		if amount <= 0 {
+			return errors.New("jumlah transaksi harus lebih dari 0")
+		}
+		if bc.Balances[from] < amount {
+			return fmt.Errorf("saldo aktif %s tidak mencukupi (saldo: %d NST)", from, bc.Balances[from])
+		}
 	}
 
 	if from != "SYSTEM" {
-		if txType == "UNSTAKE" {
-			if bc.StakedBalances[from] < amount {
-				return fmt.Errorf("saldo stake %s tidak mencukupi (staked: %d NST)", from, bc.StakedBalances[from])
-			}
-		} else {
-			if bc.Balances[from] < amount {
-				return fmt.Errorf("saldo aktif %s tidak mencukupi (saldo: %d NST)", from, bc.Balances[from])
-			}
-		}
-
 		payload := TransactionPayload(from, to, amount, txType)
 		valid, err := wallet.VerifySignature(from, pubKey, payload, signature)
 		if err != nil {
@@ -118,7 +150,7 @@ func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType, pubK
 		To:        to,
 		Amount:    amount,
 		Type:      txType,
-		Timestamp: time.Now().Unix(),
+		Timestamp: now,
 		PublicKey: pubKey,
 		Signature: signature,
 	}
@@ -127,48 +159,57 @@ func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType, pubK
 	return nil
 }
 
-// Tahap 5: Memvalidasi blok hanya jika validator memiliki saldo terkunci >= MinStake
 func (bc *Blockchain) CreateNewBlock(validatorAddress string) (*Block, error) {
 	if len(bc.PendingTransactions) == 0 {
 		return nil, errors.New("tidak ada transaksi tertunda untuk diproses")
 	}
 
-	if bc.StakedBalances[validatorAddress] < MinStake {
-		return nil, fmt.Errorf("validator wajib melakukan staking minimal %d NST (saat ini staked: %d NST)", MinStake, bc.StakedBalances[validatorAddress])
+	stakeInfo, exists := bc.Stakes[validatorAddress]
+	if !exists || stakeInfo.Amount < MinStake {
+		return nil, fmt.Errorf("validator wajib melakukan staking minimal %d NST", MinStake)
 	}
 
-	// Tambahkan transaksi imbalan (Block Reward) untuk validator
+	now := time.Now().Unix()
 	rewardTx := Transaction{
 		ID:        fmt.Sprintf("tx_%d_reward", len(bc.Chain)),
 		From:      "SYSTEM",
 		To:        validatorAddress,
 		Amount:    BlockReward,
 		Type:      "REWARD",
-		Timestamp: time.Now().Unix(),
+		Timestamp: now,
 	}
 	allTransactions := append(bc.PendingTransactions, rewardTx)
 
 	prevBlock := bc.Chain[len(bc.Chain)-1]
 	newBlock := Block{
 		Index:        prevBlock.Index + 1,
-		Timestamp:    time.Now().Unix(),
+		Timestamp:    now,
 		Transactions: allTransactions,
 		Validator:    validatorAddress,
 		PrevHash:     prevBlock.Hash,
 	}
 	newBlock.Hash = CalculateHash(newBlock)
 
-	// Eksekusi perubahan saldo berdasarkan jenis transaksi
 	for _, tx := range allTransactions {
 		switch tx.Type {
 		case "STAKE":
 			bc.Balances[tx.From] -= tx.Amount
-			bc.StakedBalances[tx.From] += tx.Amount
+			if bc.Stakes[tx.From] == nil {
+				bc.Stakes[tx.From] = &StakeInfo{Amount: 0, StartTime: tx.Timestamp}
+			}
+			bc.Stakes[tx.From].Amount += tx.Amount
+			bc.Stakes[tx.From].StartTime = tx.Timestamp
+
 		case "UNSTAKE":
-			bc.StakedBalances[tx.From] -= tx.Amount
-			bc.Balances[tx.From] += tx.Amount
+			aprReward := bc.CalculateStakeReward(tx.From, tx.Timestamp)
+			bc.Stakes[tx.From].Amount -= tx.Amount
+			bc.Balances[tx.From] += (tx.Amount + aprReward)
+			bc.TotalCirculating += aprReward
+
 		case "REWARD":
 			bc.Balances[tx.To] += tx.Amount
+			bc.TotalCirculating += tx.Amount
+
 		default: // TRANSFER
 			if tx.From != "SYSTEM" {
 				bc.Balances[tx.From] -= tx.Amount

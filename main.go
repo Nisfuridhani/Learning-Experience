@@ -3,13 +3,14 @@ package main
 import (
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/Nisfuridhani/Learning-Experience/blockchain"
 	"github.com/Nisfuridhani/Learning-Experience/wallet"
 )
 
 func main() {
-	fmt.Println("=== Nusantara Chain (NST) - Tahap 5: Proof of Stake & Reward ===")
+	fmt.Println("=== Nusantara Chain (NST) - Tahap 5.5: APR 12% & Lock-up 7 Hari ===")
 
 	genesisWallet, err := wallet.LoadFromFile("genesis.wallet")
 	if err != nil {
@@ -17,50 +18,50 @@ func main() {
 	}
 
 	validatorWallet, _ := wallet.NewWallet()
-	userB, _ := wallet.NewWallet()
-
 	bc := blockchain.NewBlockchain(genesisWallet.Address)
 
-	// Agar Genesis bisa memvalidasi Blok #1, Genesis melakukan staking awal
-	bc.StakedBalances[genesisWallet.Address] = 100
+	// Genesis stake awal agar bisa validasi blok
+	bc.Stakes[genesisWallet.Address] = &blockchain.StakeInfo{
+		Amount:    100,
+		StartTime: time.Now().Unix() - blockchain.MinStakeDuration,
+	}
 	bc.Balances[genesisWallet.Address] -= 100
 
-	// 1. Genesis kirim 500 NST ke calon validator baru & kunci 50 NST sebagai Stake
-	p1 := blockchain.TransactionPayload(genesisWallet.Address, validatorWallet.Address, 500, "TRANSFER")
+	// 1. Kirim 1.000 NST ke Validator Baru
+	p1 := blockchain.TransactionPayload(genesisWallet.Address, validatorWallet.Address, 1000, "TRANSFER")
 	s1, _ := genesisWallet.SignData(p1)
-	bc.AddTransaction(genesisWallet.Address, validatorWallet.Address, 500, "TRANSFER", genesisWallet.PublicKey, s1)
+	bc.AddTransaction(genesisWallet.Address, validatorWallet.Address, 1000, "TRANSFER", genesisWallet.PublicKey, s1)
+	bc.CreateNewBlock(genesisWallet.Address)
 
-	_, err = bc.CreateNewBlock(genesisWallet.Address)
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println("[BLOK #1] Genesis mengirim 500 NST ke Validator Baru.")
-
-	// 2. Validator Baru mengunci (STAKE) 50 NST
-	pStake := blockchain.TransactionPayload(validatorWallet.Address, validatorWallet.Address, 50, "STAKE")
+	// 2. Validator mengunci (STAKE) 1.000 NST
+	pStake := blockchain.TransactionPayload(validatorWallet.Address, validatorWallet.Address, 1000, "STAKE")
 	sStake, _ := validatorWallet.SignData(pStake)
-	bc.AddTransaction(validatorWallet.Address, validatorWallet.Address, 50, "STAKE", validatorWallet.PublicKey, sStake)
+	bc.AddTransaction(validatorWallet.Address, validatorWallet.Address, 1000, "STAKE", validatorWallet.PublicKey, sStake)
+	bc.CreateNewBlock(genesisWallet.Address)
+	fmt.Println("[STAKE] Validator mengunci 1.000 NST (APR 12%/tahun, Lock-up minimal 7 hari).")
 
-	_, err = bc.CreateNewBlock(genesisWallet.Address)
+	// 3. Uji Coba UNSTAKE Dini (Harus ditolak karena belum 7 hari)
+	pUnstake := blockchain.TransactionPayload(validatorWallet.Address, validatorWallet.Address, 1000, "UNSTAKE")
+	sUnstake, _ := validatorWallet.SignData(pUnstake)
+	err = bc.AddTransaction(validatorWallet.Address, validatorWallet.Address, 1000, "UNSTAKE", validatorWallet.PublicKey, sUnstake)
+	if err != nil {
+		fmt.Printf("[DITOLAK] %v\n", err)
+	}
+
+	// 4. Simulasi Waktu Berlalu 1 Tahun (365 Hari)
+	fmt.Println("\n[SIMULASI] Mempercepat waktu stake menjadi 1 tahun (365 hari)...")
+	bc.Stakes[validatorWallet.Address].StartTime -= blockchain.SecondsInYear
+
+	estimasiBunga := bc.CalculateStakeReward(validatorWallet.Address, time.Now().Unix())
+	fmt.Printf("Estimasi Bunga APR 12%% selama 1 tahun dari 1.000 NST: +%d NST\n", estimasiBunga)
+
+	// 5. Lakukan UNSTAKE setelah 1 tahun
+	err = bc.AddTransaction(validatorWallet.Address, validatorWallet.Address, 1000, "UNSTAKE", validatorWallet.PublicKey, sUnstake)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("[BLOK #2] Validator Baru mengunci 50 NST untuk menjadi validator sah.")
+	bc.CreateNewBlock(genesisWallet.Address)
 
-	// 3. Validator Baru memproses transaksi User dan memvalidasi Blok #3 sendiri!
-	pTx := blockchain.TransactionPayload(validatorWallet.Address, userB.Address, 20, "TRANSFER")
-	sTx, _ := validatorWallet.SignData(pTx)
-	bc.AddTransaction(validatorWallet.Address, userB.Address, 20, "TRANSFER", validatorWallet.PublicKey, sTx)
-
-	_, err = bc.CreateNewBlock(validatorWallet.Address)
-	if err != nil {
-		log.Fatal("Gagal validasi blok oleh validator baru:", err)
-	}
-	fmt.Println("[BLOK #3] Validator Baru berhasil memvalidasi blok & mendapat Reward +5 NST!")
-
-	// 4. Tampilkan Ringkasan Saldo Aktif & Saldo Staking
-	fmt.Printf("\n--- Ringkasan Validator Baru (%s) ---\n", validatorWallet.Address[:12]+"...")
-	fmt.Printf("Saldo Aktif  : %d NST (500 - 50 stake - 20 transfer + 5 reward)\n", bc.Balances[validatorWallet.Address])
-	fmt.Printf("Saldo Staked : %d NST\n", bc.StakedBalances[validatorWallet.Address])
-	fmt.Printf("Status Chain : %v\n", bc.IsChainValid())
+	fmt.Printf("\nSaldo Akhir Validator (Pokok 1.000 + Bunga 120): %d NST\n", bc.Balances[validatorWallet.Address])
+	fmt.Printf("Status Chain: %v\n", bc.IsChainValid())
 }
