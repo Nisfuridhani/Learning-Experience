@@ -32,3 +32,8 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+
+# Dompet & Data Blockchain Lokal
+*.wallet
+*.key
+data/

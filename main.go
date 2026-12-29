@@ -1,7 +1,28 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"log"
+
+	"https://github.com"
+)
 
 func main() {
-	fmt.Println("Proyek Learning-Experience siap!")
+	fmt.Println("=== Nusantara Chain (NST) - Tahap 1: Wallet ===")
+
+	w, err := wallet.NewWallet()
+	if err != nil {
+		log.Fatal("Gagal membuat dompet:", err)
+	}
+
+	fmt.Println("Alamat Dompet (Address) :", w.Address)
+	fmt.Println("Kunci Publik (Public)   :", w.PublicKey[:32]+"...")
+	fmt.Println("Kunci Privat (Private)  :", w.PrivateKey)
+
+	err = w.SaveToFile("genesis.wallet")
+	if err != nil {
+		log.Fatal("Gagal menyimpan dompet:", err)
+	}
+
+	fmt.Println("\n[SUKSES] Dompet tersimpan aman di 'genesis.wallet' (tidak akan di-push ke GitHub).")
 }
