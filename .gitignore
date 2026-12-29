@@ -1,3 +1,8 @@
 *.wallet
 *.keystore
 chain_data.json
+
+# File patch sementara
+fix_*.go
+enable_*.go
+patch_*.go
