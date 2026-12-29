@@ -34,7 +34,7 @@ func main() {
 		bc = blockchain.NewFairLaunchBlockchain()
 		bc.SaveToFile(DataFile)
 		fmt.Printf("\n[OK] Blok #0 tercipta dengan 0 NST. Alamat Anda: %s\n", nodeWallet.Address)
-		fmt.Println("[INFO] Jaringan dimulai pada ERA PoW. Tambang hingga 5.000.000 NST untuk membuka Era Staking (PoS)!")
+		fmt.Println("[INFO] Jaringan dimulai pada ERA PoW. Tambang hingga 100.000 NST untuk membuka Era Staking (PoS)!")
 	} else {
 		nodePassword = readHiddenPassword("Masukkan Password Dompet Node")
 		w, err := wallet.LoadEncrypted(NodeKeystore, nodePassword)
@@ -43,7 +43,13 @@ func main() {
 		}
 		nodeWallet = w
 		bc, err = blockchain.LoadBlockchainFromFile(DataFile)
-		if err != nil {
+		if os.IsNotExist(err) {
+			bc = blockchain.NewFairLaunchBlockchain()
+			if err := bc.SaveToFile(DataFile); err != nil {
+				log.Fatal(err)
+			}
+			fmt.Println("[OK] chain_data.json baru dibuat dari genesis v2 (0 NST, era PoW).")
+		} else if err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -85,7 +91,7 @@ func main() {
 			"consensus_mode":    bc.CurrentConsensusMode(),
 			"total_circulating": bc.TotalCirculating,
 			"transition_target": blockchain.PoWTransitionSupply,
-			"max_supply":        blockchain.MaxSupply,
+			"max_supply":        int64(blockchain.MaxSupply),
 			"chain":             bc.Chain,
 		})
 	})
@@ -161,10 +167,11 @@ func main() {
 			req.To = senderWallet.Address
 		}
 
-		payload := blockchain.TransactionPayload(senderWallet.Address, req.To, req.Amount, req.Type)
+		nonce := bc.NextNonce(senderWallet.Address)
+		payload := blockchain.TransactionPayload(senderWallet.Address, req.To, req.Amount, req.Type, nonce, req.ContractAddress, req.TokenName, req.TokenSymbol)
 		sig, _ := senderWallet.SignData(payload)
 
-		err := bc.AddTransaction(senderWallet.Address, req.To, req.Amount, req.Type, senderWallet.PublicKey, sig, req.ContractAddress, req.TokenName, req.TokenSymbol)
+		_, err := bc.AddTransaction(senderWallet.Address, req.To, req.Amount, req.Type, senderWallet.PublicKey, sig, req.ContractAddress, req.TokenName, req.TokenSymbol, nonce)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
@@ -196,7 +203,7 @@ func main() {
 
 		msg := fmt.Sprintf("Blok #%d (%s) berhasil dicetak!", block.Index, block.Consensus)
 		if prevMode == "PoW" && newMode == "PoS" {
-			msg = "THE MERGE TERCAPAI! Target 5.000.000 NST terpenuhi. PoW dihentikan permanen -> Beralih ke Proof of Stake (PoS)!"
+			msg = "THE MERGE TERCAPAI! Target 100.000 NST terpenuhi. PoW dihentikan permanen -> Beralih ke Proof of Stake (PoS)!"
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -210,5 +217,5 @@ func main() {
 
 	fmt.Println("=== Nusantara Chain (NST) Hybrid PoW -> PoS Aktif ===")
 	fmt.Println("Buka di Browser HP: http://localhost:8081")
-	log.Fatal(http.ListenAndServe(":8081", nil))
+	log.Fatal(http.ListenAndServe("127.0.0.1:8081", nil))
 }
