@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log"
 
-	"https://github.com"
+	"github.com/Nisfuridhani/Learning-Experience/wallet"
 )
 
 func main() {
