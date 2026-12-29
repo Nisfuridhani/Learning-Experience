@@ -45,3 +45,18 @@ func (w *Wallet) SaveToFile(filename string) error {
 	content := fmt.Sprintf("ADDRESS=%s\nPRIVATE_KEY=%s\nPUBLIC_KEY=%s\n", w.Address, w.PrivateKey, w.PublicKey)
 	return os.WriteFile(filename, []byte(content), 0600)
 }
+
+// LoadFromFile memuat data dompet yang sudah tersimpan di file lokal
+func LoadFromFile(filename string) (*Wallet, error) {
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		return nil, err
+	}
+	w := &Wallet{}
+	var addr, priv, pub string
+	fmt.Sscanf(string(data), "ADDRESS=%s\nPRIVATE_KEY=%s\nPUBLIC_KEY=%s\n", &addr, &priv, &pub)
+	w.Address = addr
+	w.PrivateKey = priv
+	w.PublicKey = pub
+	return w, nil
+}

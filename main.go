@@ -4,25 +4,26 @@ import (
 	"fmt"
 	"log"
 
+	"github.com/Nisfuridhani/Learning-Experience/blockchain"
 	"github.com/Nisfuridhani/Learning-Experience/wallet"
 )
 
 func main() {
-	fmt.Println("=== Nusantara Chain (NST) - Tahap 1: Wallet ===")
+	fmt.Println("=== Nusantara Chain (NST) - Tahap 2: Genesis Block ===")
 
-	w, err := wallet.NewWallet()
+	// Memuat dompet Genesis yang sudah dibuat di Tahap 1
+	w, err := wallet.LoadFromFile("genesis.wallet")
 	if err != nil {
-		log.Fatal("Gagal membuat dompet:", err)
+		log.Fatal("Gagal memuat genesis.wallet:", err)
 	}
 
-	fmt.Println("Alamat Dompet (Address) :", w.Address)
-	fmt.Println("Kunci Publik (Public)   :", w.PublicKey[:32]+"...")
-	fmt.Println("Kunci Privat (Private)  : [TERSEMBUNYI DEMI KEAMANAN]")
+	// Membuat jaringan & Genesis Block
+	bc := blockchain.NewBlockchain(w.Address)
 
-	err = w.SaveToFile("genesis.wallet")
-	if err != nil {
-		log.Fatal("Gagal menyimpan dompet:", err)
-	}
-
-	fmt.Println("\n[SUKSES] Dompet baru tersimpan aman di 'genesis.wallet'.")
+	fmt.Printf("Max Suplai      : %d NST\n", blockchain.MaxSupply)
+	fmt.Printf("Minimal Stake   : %d NST\n", blockchain.MinStake)
+	fmt.Printf("Dompet Genesis  : %s\n", w.Address)
+	fmt.Printf("Saldo Genesis   : %d NST\n\n", bc.Balances[w.Address])
+	fmt.Println("--- Detail Genesis Block (Blok #0) ---")
+	fmt.Println(bc.ToJSON())
 }
