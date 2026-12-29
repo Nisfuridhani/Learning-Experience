@@ -2,31 +2,32 @@
   "chain": [
     {
       "index": 0,
-      "timestamp": 1798520173,
+      "timestamp": 1798521613,
       "transactions": [
         {
           "id": "tx_genesis_0",
           "from": "SYSTEM",
-          "to": "NST1b6699e230cb19fd23ae8bbebaa5dac5fa4bca6e",
+          "to": "NST70c48d81b1e8cfac68a364cade842e9ce185a86c",
           "amount": 10000000000,
           "type": "GENESIS",
-          "timestamp": 1798520173
+          "timestamp": 1798521613
         }
       ],
-      "validator": "NST1b6699e230cb19fd23ae8bbebaa5dac5fa4bca6e",
+      "validator": "NST70c48d81b1e8cfac68a364cade842e9ce185a86c",
       "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
-      "hash": "55689d9b1cedf631f7642b86dea7002120bbe71852aa2221fa6cea9bdcba6fbe"
+      "hash": "8a6e43fbe5bb68fa9fed2dfc18aee6c0fae2637d1f96a0727ad99aeb7f4513fc"
     }
   ],
   "pending_transactions": [],
   "balances": {
-    "NST1b6699e230cb19fd23ae8bbebaa5dac5fa4bca6e": 9999999900
+    "NST70c48d81b1e8cfac68a364cade842e9ce185a86c": 9999999900
   },
   "stakes": {
-    "NST1b6699e230cb19fd23ae8bbebaa5dac5fa4bca6e": {
+    "NST70c48d81b1e8cfac68a364cade842e9ce185a86c": {
       "amount": 100,
-      "start_time": 1797915373
+      "start_time": 1797916813
     }
   },
+  "contracts": {},
   "total_circulating": 10000000000
 }

@@ -214,3 +214,167 @@
   </script>
 </body>
 </html>
+  <script>
+    let lastGeneratedAddress = '';
+
+    function toggleInputs() {
+      const type = document.getElementById('txType').value;
+      document.getElementById('txTo').style.display = (type === 'TRANSFER' || type === 'TRANSFER_TOKEN') ? 'block' : 'none';
+      document.getElementById('txContract').style.display = (type === 'TRANSFER_TOKEN') ? 'block' : 'none';
+    }
+
+    function showMsg(text, isError) {
+      const el = document.getElementById('statusMsg');
+      el.style.display = 'block';
+      el.style.background = isError ? '#7f1d1d' : '#14532d';
+      el.style.color = isError ? '#fecaca' : '#bbf7d0';
+      el.innerText = text;
+    }
+
+    async function generateWallet() {
+      const pass = document.getElementById('newWalletPass').value;
+      if (pass.length < 6) {
+        showMsg('Password dompet baru minimal 6 karakter!', true);
+        return;
+      }
+      const res = await fetch('/wallet/new?password=' + encodeURIComponent(pass));
+      if (res.ok) {
+        const data = await res.json();
+        lastGeneratedAddress = data.address;
+        document.getElementById('genAddress').innerText = data.address;
+        document.getElementById('genPubKey').innerText = data.public_key;
+        document.getElementById('genEncKey').innerText = data.encrypted_key;
+        document.getElementById('newWalletBox').style.display = 'block';
+        document.getElementById('newWalletPass').value = '';
+      } else {
+        showMsg(await res.text(), true);
+      }
+    }
+
+    function useAsRecipient() {
+      if (lastGeneratedAddress) {
+        document.getElementById('txTo').value = lastGeneratedAddress;
+        showMsg('Alamat tujuan berhasil diisi!', false);
+      }
+    }
+
+    function useContract(addr) {
+      document.getElementById('txType').value = 'TRANSFER_TOKEN';
+      toggleInputs();
+      document.getElementById('txContract').value = addr;
+      showMsg('Alamat kontrak dipilih!', false);
+    }
+
+    async function deployToken() {
+      const token_name = document.getElementById('tokenName').value.trim();
+      const token_symbol = document.getElementById('tokenSymbol').value.trim().toUpperCase();
+      const amount = parseInt(document.getElementById('tokenSupply').value);
+      const password = document.getElementById('deployPass').value;
+
+      const res = await fetch('/tx/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'DEPLOY_TOKEN', amount, token_name, token_symbol, password })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        showMsg(data.message, false);
+        document.getElementById('deployPass').value = '';
+      } else {
+        showMsg('Gagal: ' + await res.text(), true);
+      }
+    }
+
+    async function sendTx() {
+      const type = document.getElementById('txType').value;
+      const to = document.getElementById('txTo').value.trim();
+      const contract_address = document.getElementById('txContract').value.trim();
+      const amount = parseInt(document.getElementById('txAmount').value);
+      const password = document.getElementById('txPass').value;
+
+      const res = await fetch('/tx/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type, to, amount, contract_address, password })
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        showMsg(data.message, false);
+        document.getElementById('txAmount').value = '';
+        document.getElementById('txPass').value = '';
+      } else {
+        showMsg('Gagal: ' + await res.text(), true);
+      }
+    }
+
+    async function mineBlock() {
+      const res = await fetch('/mine', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        showMsg(`Blok #${data.block.index} berhasil divalidasi!`, false);
+        loadDashboard();
+      } else {
+        showMsg('Gagal Mine: ' + await res.text(), true);
+      }
+    }
+
+    async function loadDashboard() {
+      const balRes = await fetch('/balance');
+      const balData = await balRes.json();
+      document.getElementById('nodeAddr').innerText = balData.address;
+      document.getElementById('activeBal').innerText = balData.active_balance.toLocaleString('id-ID') + ' NST';
+      document.getElementById('stakedBal').innerText = balData.staked_balance.toLocaleString('id-ID') + ' NST';
+      document.getElementById('aprReward').innerText = '+' + balData.est_apr_reward.toLocaleString('id-ID') + ' NST';
+
+      const tokEl = document.getElementById('nodeTokens');
+      tokEl.innerHTML = '';
+      if (balData.tokens) {
+        balData.tokens.forEach(t => {
+          tokEl.innerHTML += `<div class="stat-row"><span>Token ${t.name}:</span><span class="val" style="color:#fbbf24">${t.balance.toLocaleString('id-ID')} ${t.symbol}</span></div>`;
+        });
+      }
+
+      const cRes = await fetch('/contracts');
+      const contracts = await cRes.json();
+      const cList = document.getElementById('contractList');
+      cList.innerHTML = '';
+      Object.values(contracts).forEach(c => {
+        cList.innerHTML += `
+          <div class="contract-item">
+            <div><strong>${c.name} (${c.symbol})</strong> • Suplai: ${c.total_supply.toLocaleString('id-ID')}</div>
+            <div class="hash" style="color:#fcd34d; margin:4px 0;">Contract: ${c.contract_address}</div>
+            <button class="btn-secondary" onclick="useContract('${c.contract_address}')">Pilih Token Ini</button>
+          </div>
+        `;
+      });
+
+      const chainRes = await fetch('/chain');
+      const chainData = await chainRes.json();
+      document.getElementById('chainStatus').innerText = chainData.valid ? 'VALID (Aman)' : 'TIDAK VALID';
+      document.getElementById('blockCount').innerText = chainData.length;
+
+      const listEl = document.getElementById('blockList');
+      listEl.innerHTML = '';
+      chainData.chain.slice().reverse().forEach(b => {
+        const waktu = new Date(b.timestamp * 1000).toLocaleString('id-ID');
+        let txHtml = '';
+        b.transactions.forEach(t => {
+          let extra = t.contract_address ? ` [${t.token_symbol || 'TOKEN'}]` : '';
+          txHtml += `<div><span class="badge">${t.type}</span> ${t.amount.toLocaleString('id-ID')}${extra}</div>`;
+        });
+        listEl.innerHTML += `
+          <div class="block-item">
+            <div><strong>Blok #${b.index}</strong> • <span style="color:#94a3b8">${waktu}</span></div>
+            <div style="margin:6px 0">${txHtml}</div>
+            <div class="hash">Hash: ${b.hash}</div>
+          </div>
+        `;
+      });
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>

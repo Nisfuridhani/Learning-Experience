@@ -1,6 +1,8 @@
 package wallet
 
 import (
+	"crypto/aes"
+	"crypto/cipher"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -8,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"os"
 )
@@ -40,33 +43,112 @@ func NewWallet() (*Wallet, error) {
 	}, nil
 }
 
-func (w *Wallet) SaveToFile(filename string) error {
-	content := fmt.Sprintf("ADDRESS=%s\nPRIVATE_KEY=%s\nPUBLIC_KEY=%s\n", w.Address, w.PrivateKey, w.PublicKey)
+func WalletFromPrivateKey(privHex string) (*Wallet, error) {
+	privBytes, err := hex.DecodeString(privHex)
+	if err != nil || len(privBytes) == 0 {
+		return nil, errors.New("format Private Key tidak valid")
+	}
+
+	privKey := new(ecdsa.PrivateKey)
+	privKey.PublicKey.Curve = elliptic.P256()
+	privKey.D = new(big.Int).SetBytes(privBytes)
+	privKey.PublicKey.X, privKey.PublicKey.Y = privKey.PublicKey.Curve.ScalarBaseMult(privBytes)
+
+	pubBytes := append(privKey.PublicKey.X.Bytes(), privKey.PublicKey.Y.Bytes()...)
+	pubHex := hex.EncodeToString(pubBytes)
+
+	hash := sha256.Sum256(pubBytes)
+	address := "NST" + hex.EncodeToString(hash[:20])
+
+	return &Wallet{
+		PrivateKey: privHex,
+		PublicKey:  pubHex,
+		Address:    address,
+	}, nil
+}
+
+// Tahap 7.6: Enkripsi Private Key dengan AES-256 menggunakan Password
+func EncryptPrivateKey(privHex, password string) (string, error) {
+	if len(password) < 6 {
+		return "", errors.New("password minimal 6 karakter")
+	}
+	key := sha256.Sum256([]byte(password))
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return "", err
+	}
+	ciphertext := gcm.Seal(nonce, nonce, []byte(privHex), nil)
+	return hex.EncodeToString(ciphertext), nil
+}
+
+// Tahap 7.6: Dekripsi Private Key menggunakan Password
+func DecryptPrivateKey(encryptedHex, password string) (string, error) {
+	data, err := hex.DecodeString(encryptedHex)
+	if err != nil {
+		return "", errors.New("data keystore rusak")
+	}
+	key := sha256.Sum256([]byte(password))
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	nonceSize := gcm.NonceSize()
+	if len(data) < nonceSize {
+		return "", errors.New("data keystore tidak valid")
+	}
+	nonce, ciphertext := data[:nonceSize], data[nonceSize:]
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, nil)
+	if err != nil {
+		return "", errors.New("password salah! Gagal membuka kunci dompet")
+	}
+	return string(plaintext), nil
+}
+
+func (w *Wallet) SaveEncrypted(filename, password string) error {
+	encPriv, err := EncryptPrivateKey(w.PrivateKey, password)
+	if err != nil {
+		return err
+	}
+	content := fmt.Sprintf("ADDRESS=%s\nPUBLIC_KEY=%s\nENCRYPTED_KEY=%s\n", w.Address, w.PublicKey, encPriv)
 	return os.WriteFile(filename, []byte(content), 0600)
 }
 
-func LoadFromFile(filename string) (*Wallet, error) {
+func LoadEncrypted(filename, password string) (*Wallet, error) {
 	data, err := os.ReadFile(filename)
 	if err != nil {
 		return nil, err
 	}
+	var addr, pub, encPriv string
+	fmt.Sscanf(string(data), "ADDRESS=%s\nPUBLIC_KEY=%s\nENCRYPTED_KEY=%s\n", &addr, &pub, &encPriv)
 
-	w := &Wallet{}
-	var addr, priv, pub string
-	fmt.Sscanf(string(data), "ADDRESS=%s\nPRIVATE_KEY=%s\nPUBLIC_KEY=%s\n", &addr, &priv, &pub)
-	w.Address = addr
-	w.PrivateKey = priv
-	w.PublicKey = pub
-	return w, nil
+	privHex, err := DecryptPrivateKey(encPriv, password)
+	if err != nil {
+		return nil, err
+	}
+	return &Wallet{
+		Address:    addr,
+		PublicKey:  pub,
+		PrivateKey: privHex,
+	}, nil
 }
 
-// Tahap 4: Menandatangani string data menggunakan Private Key dompet
 func (w *Wallet) SignData(data string) (string, error) {
 	privBytes, err := hex.DecodeString(w.PrivateKey)
 	if err != nil {
 		return "", err
 	}
-
 	privKey := new(ecdsa.PrivateKey)
 	privKey.PublicKey.Curve = elliptic.P256()
 	privKey.D = new(big.Int).SetBytes(privBytes)
@@ -78,24 +160,19 @@ func (w *Wallet) SignData(data string) (string, error) {
 		return "", err
 	}
 
-	// Gabungkan r dan s menjadi ukuran tetap 64 byte (32 byte masing-masing)
 	sigBytes := make([]byte, 64)
 	rBytes := r.Bytes()
 	sBytes := s.Bytes()
 	copy(sigBytes[32-len(rBytes):32], rBytes)
 	copy(sigBytes[64-len(sBytes):64], sBytes)
-
 	return hex.EncodeToString(sigBytes), nil
 }
 
-// Tahap 4: Memverifikasi tanda tangan digital & kecocokan alamat pengirim
 func VerifySignature(expectedAddress, pubKeyHex, data, sigHex string) (bool, error) {
 	pubBytes, err := hex.DecodeString(pubKeyHex)
 	if err != nil || len(pubBytes) != 64 {
 		return false, errors.New("format public key tidak valid")
 	}
-
-	// Pastikan Public Key benar-benar menghasilkan Address pengirim
 	addrHash := sha256.Sum256(pubBytes)
 	derivedAddress := "NST" + hex.EncodeToString(addrHash[:20])
 	if derivedAddress != expectedAddress {
@@ -106,15 +183,9 @@ func VerifySignature(expectedAddress, pubKeyHex, data, sigHex string) (bool, err
 	if err != nil || len(sigBytes) != 64 {
 		return false, errors.New("format signature tidak valid")
 	}
-
 	x := new(big.Int).SetBytes(pubBytes[:32])
 	y := new(big.Int).SetBytes(pubBytes[32:])
-	pubKey := &ecdsa.PublicKey{
-		Curve: elliptic.P256(),
-		X:     x,
-		Y:     y,
-	}
-
+	pubKey := &ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}
 	r := new(big.Int).SetBytes(sigBytes[:32])
 	s := new(big.Int).SetBytes(sigBytes[32:])
 	hash := sha256.Sum256([]byte(data))
