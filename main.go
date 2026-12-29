@@ -25,12 +25,10 @@ func main() {
 		log.Fatal("Gagal memuat genesis.wallet:", err)
 	}
 
-	// Muat data blockchain dari file jika sudah ada, jika belum buat baru
 	bc, err = blockchain.LoadBlockchainFromFile(DataFile)
 	if err != nil {
 		fmt.Println("[INIT] Membuat database blockchain baru...")
 		bc = blockchain.NewBlockchain(nodeWallet.Address)
-		// Staking awal 100 NST agar node siap memvalidasi blok
 		bc.Stakes[nodeWallet.Address] = &blockchain.StakeInfo{
 			Amount:    100,
 			StartTime: time.Now().Unix() - blockchain.MinStakeDuration,
@@ -41,7 +39,29 @@ func main() {
 		fmt.Printf("[LOADED] Berhasil memuat %d blok dari %s\n", len(bc.Chain), DataFile)
 	}
 
-	// Endpoint 1: Lihat seluruh rantai blok
+	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		http.ServeFile(w, r, "web/index.html")
+	})
+
+	// Endpoint Baru: Membuat Dompet ECDSA (Address, Public Key, Private Key)
+	http.HandleFunc("/wallet/new", func(w http.ResponseWriter, r *http.Request) {
+		newW, err := wallet.NewWallet()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{
+			"address":     newW.Address,
+			"public_key":  newW.PublicKey,
+			"private_key": newW.PrivateKey,
+		})
+	})
+
 	http.HandleFunc("/chain", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]interface{}{
@@ -51,7 +71,6 @@ func main() {
 		})
 	})
 
-	// Endpoint 2: Cek saldo aktif & stake berdasarkan address
 	http.HandleFunc("/balance", func(w http.ResponseWriter, r *http.Request) {
 		addr := r.URL.Query().Get("address")
 		if addr == "" {
@@ -70,7 +89,6 @@ func main() {
 		})
 	})
 
-	// Endpoint 3: Kirim transaksi (TRANSFER / STAKE / UNSTAKE) dari node wallet
 	http.HandleFunc("/tx/send", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Gunakan metode POST", http.StatusMethodNotAllowed)
@@ -109,11 +127,10 @@ func main() {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
 			"status":  "success",
-			"message": "Transaksi masuk ke Mempool. Panggil /mine untuk memvalidasi blok.",
+			"message": "Transaksi masuk ke Mempool. Klik 'Validasi Blok Baru' untuk memproses.",
 		})
 	})
 
-	// Endpoint 4: Validasi transaksi tertunda menjadi Blok Baru
 	http.HandleFunc("/mine", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "Gunakan metode POST", http.StatusMethodNotAllowed)
@@ -133,11 +150,7 @@ func main() {
 		})
 	})
 
-	fmt.Println("=== Nusantara Chain (NST) Local Node Aktif ===")
-	fmt.Printf("Validator Node : %s\n", nodeWallet.Address)
-	fmt.Println("Akses Lokal    : http://localhost:8080/chain")
-	fmt.Println("Cek Saldo      : http://localhost:8080/balance")
-	fmt.Println("Tekan CTRL+C untuk menghentikan server.")
-
+	fmt.Println("=== Nusantara Chain (NST) Web Explorer Aktif ===")
+	fmt.Println("Buka di Browser HP: http://localhost:8080")
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }

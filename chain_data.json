@@ -1,0 +1,32 @@
+{
+  "chain": [
+    {
+      "index": 0,
+      "timestamp": 1798520173,
+      "transactions": [
+        {
+          "id": "tx_genesis_0",
+          "from": "SYSTEM",
+          "to": "NST1b6699e230cb19fd23ae8bbebaa5dac5fa4bca6e",
+          "amount": 10000000000,
+          "type": "GENESIS",
+          "timestamp": 1798520173
+        }
+      ],
+      "validator": "NST1b6699e230cb19fd23ae8bbebaa5dac5fa4bca6e",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "55689d9b1cedf631f7642b86dea7002120bbe71852aa2221fa6cea9bdcba6fbe"
+    }
+  ],
+  "pending_transactions": [],
+  "balances": {
+    "NST1b6699e230cb19fd23ae8bbebaa5dac5fa4bca6e": 9999999900
+  },
+  "stakes": {
+    "NST1b6699e230cb19fd23ae8bbebaa5dac5fa4bca6e": {
+      "amount": 100,
+      "start_time": 1797915373
+    }
+  },
+  "total_circulating": 10000000000
+}
