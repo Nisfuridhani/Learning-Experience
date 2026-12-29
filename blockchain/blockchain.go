@@ -4,21 +4,22 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
 
 const (
-	MaxSupply uint64 = 10_000_000_000 // 10 Miliar NST
-	MinStake  uint64 = 10             // Minimal 10 NST untuk menjadi validator
+	MaxSupply int64 = 10000000000
+	MinStake  int64 = 10
 )
 
 type Transaction struct {
 	ID        string `json:"id"`
 	From      string `json:"from"`
 	To        string `json:"to"`
-	Amount    uint64 `json:"amount"`
-	Type      string `json:"type"` // "GENESIS", "TRANSFER", "STAKE"
+	Amount    int64  `json:"amount"`
+	Type      string `json:"type"`
 	Timestamp int64  `json:"timestamp"`
 }
 
@@ -32,12 +33,11 @@ type Block struct {
 }
 
 type Blockchain struct {
-	Chain      []Block           `json:"chain"`
-	Balances   map[string]uint64 `json:"balances"`
-	Validators map[string]uint64 `json:"validators"` // Alamat Validator -> Jumlah Stake
+	Chain               []Block          `json:"chain"`
+	PendingTransactions []Transaction    `json:"pending_transactions"`
+	Balances            map[string]int64 `json:"balances"`
 }
 
-// CalculateHash menghitung hash SHA-256 dari sebuah blok
 func CalculateHash(b Block) string {
 	record := fmt.Sprintf("%d%d%v%s%s", b.Index, b.Timestamp, b.Transactions, b.Validator, b.PrevHash)
 	h := sha256.New()
@@ -45,10 +45,8 @@ func CalculateHash(b Block) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// NewBlockchain menginisialisasi jaringan dengan Genesis Block (10 Miliar NST)
 func NewBlockchain(genesisAddress string) *Blockchain {
 	now := time.Now().Unix()
-
 	genesisTx := Transaction{
 		ID:        "tx_genesis_0",
 		From:      "SYSTEM",
@@ -67,19 +65,70 @@ func NewBlockchain(genesisAddress string) *Blockchain {
 	}
 	genesisBlock.Hash = CalculateHash(genesisBlock)
 
-	bc := &Blockchain{
-		Chain:      []Block{genesisBlock},
-		Balances:   make(map[string]uint64),
-		Validators: make(map[string]uint64),
-	}
+	balances := make(map[string]int64)
+	balances[genesisAddress] = MaxSupply
 
-	// Mencetak seluruh MaxSupply ke dompet Genesis
-	bc.Balances[genesisAddress] = MaxSupply
-	return bc
+	return &Blockchain{
+		Chain:               []Block{genesisBlock},
+		PendingTransactions: []Transaction{},
+		Balances:            balances,
+	}
 }
 
-// ToJSON mencetak struktur blockchain agar mudah dibaca
+func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType string) error {
+	if amount <= 0 {
+		return errors.New("jumlah transaksi harus lebih dari 0")
+	}
+	if from != "SYSTEM" && bc.Balances[from] < amount {
+		return fmt.Errorf("saldo %s tidak mencukupi (saldo: %d NST)", from, bc.Balances[from])
+	}
+
+	tx := Transaction{
+		ID:        fmt.Sprintf("tx_%d_%d", len(bc.Chain), len(bc.PendingTransactions)+1),
+		From:      from,
+		To:        to,
+		Amount:    amount,
+		Type:      txType,
+		Timestamp: time.Now().Unix(),
+	}
+
+	bc.PendingTransactions = append(bc.PendingTransactions, tx)
+	return nil
+}
+
+func (bc *Blockchain) CreateNewBlock(validatorAddress string) (*Block, error) {
+	if len(bc.PendingTransactions) == 0 {
+		return nil, errors.New("tidak ada transaksi tertunda untuk diproses")
+	}
+
+	if bc.Balances[validatorAddress] < MinStake {
+		return nil, fmt.Errorf("validator membutuhkan minimal %d NST untuk memvalidasi blok", MinStake)
+	}
+
+	prevBlock := bc.Chain[len(bc.Chain)-1]
+	newBlock := Block{
+		Index:        prevBlock.Index + 1,
+		Timestamp:    time.Now().Unix(),
+		Transactions: bc.PendingTransactions,
+		Validator:    validatorAddress,
+		PrevHash:     prevBlock.Hash,
+	}
+	newBlock.Hash = CalculateHash(newBlock)
+
+	for _, tx := range bc.PendingTransactions {
+		if tx.From != "SYSTEM" {
+			bc.Balances[tx.From] -= tx.Amount
+		}
+		bc.Balances[tx.To] += tx.Amount
+	}
+
+	bc.Chain = append(bc.Chain, newBlock)
+	bc.PendingTransactions = []Transaction{}
+
+	return &newBlock, nil
+}
+
 func (bc *Blockchain) ToJSON() string {
-	bytes, _ := json.MarshalIndent(bc.Chain[0], "", "  ")
+	bytes, _ := json.MarshalIndent(bc.Chain, "", "  ")
 	return string(bytes)
 }

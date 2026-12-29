@@ -9,21 +9,33 @@ import (
 )
 
 func main() {
-	fmt.Println("=== Nusantara Chain (NST) - Tahap 2: Genesis Block ===")
+	fmt.Println("=== Nusantara Chain (NST) - Tahap 3: Transaksi & Blok Baru ===")
 
-	// Memuat dompet Genesis yang sudah dibuat di Tahap 1
-	w, err := wallet.LoadFromFile("genesis.wallet")
+	genesisWallet, err := wallet.LoadFromFile("genesis.wallet")
 	if err != nil {
 		log.Fatal("Gagal memuat genesis.wallet:", err)
 	}
 
-	// Membuat jaringan & Genesis Block
-	bc := blockchain.NewBlockchain(w.Address)
+	userWallet, err := wallet.NewWallet()
+	if err != nil {
+		log.Fatal("Gagal membuat dompet user:", err)
+	}
 
-	fmt.Printf("Max Suplai      : %d NST\n", blockchain.MaxSupply)
-	fmt.Printf("Minimal Stake   : %d NST\n", blockchain.MinStake)
-	fmt.Printf("Dompet Genesis  : %s\n", w.Address)
-	fmt.Printf("Saldo Genesis   : %d NST\n\n", bc.Balances[w.Address])
-	fmt.Println("--- Detail Genesis Block (Blok #0) ---")
+	bc := blockchain.NewBlockchain(genesisWallet.Address)
+
+	fmt.Printf("\nMengirim 500 NST dari %s ke %s...\n", genesisWallet.Address, userWallet.Address)
+	err = bc.AddTransaction(genesisWallet.Address, userWallet.Address, 500, "TRANSFER")
+	if err != nil {
+		log.Fatal("Transaksi gagal:", err)
+	}
+
+	_, err = bc.CreateNewBlock(genesisWallet.Address)
+	if err != nil {
+		log.Fatal("Gagal membuat blok baru:", err)
+	}
+
+	fmt.Printf("\nSaldo Akhir Genesis : %d NST\n", bc.Balances[genesisWallet.Address])
+	fmt.Printf("Saldo Akhir User    : %d NST\n", bc.Balances[userWallet.Address])
+	fmt.Println("\n--- Seluruh Rantai Nusantara Chain ---")
 	fmt.Println(bc.ToJSON())
 }
