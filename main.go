@@ -17,7 +17,7 @@ func main() {
 
 	fmt.Println("Alamat Dompet (Address) :", w.Address)
 	fmt.Println("Kunci Publik (Public)   :", w.PublicKey[:32]+"...")
-	fmt.Println("Kunci Privat (Private)  :", w.PrivateKey)
+	fmt.Println("Kunci Privat (Private)  :", w.PrivateKey[:6]+"..."+w.PrivateKey[len(w.PrivateKey)-6:][:6]+"..."+w.PrivateKey[:6]+"..."+w.PrivateKey[len(w.PrivateKey)-6:][len(w.PrivateKey[:6]+"..."+w.PrivateKey[len(w.PrivateKey)-6:])-6:])
 
 	err = w.SaveToFile("genesis.wallet")
 	if err != nil {
