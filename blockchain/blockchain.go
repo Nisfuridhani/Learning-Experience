@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/Nisfuridhani/Learning-Experience/wallet"
@@ -96,7 +97,34 @@ func NewBlockchain(genesisAddress string) *Blockchain {
 	}
 }
 
-// Hitung bunga APR berdasarkan jumlah stake dan durasi (dalam detik)
+// Tahap 6: Simpan seluruh state blockchain ke file lokal
+func (bc *Blockchain) SaveToFile(filename string) error {
+	data, err := json.MarshalIndent(bc, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filename, data, 0600)
+}
+
+// Tahap 6: Muat state blockchain dari file lokal jika sudah ada
+func LoadBlockchainFromFile(filename string) (*Blockchain, error) {
+	data, err := os.ReadFile(filename)
+	if err != nil {
+		return nil, err
+	}
+	var bc Blockchain
+	if err := json.Unmarshal(data, &bc); err != nil {
+		return nil, err
+	}
+	if bc.Balances == nil {
+		bc.Balances = make(map[string]int64)
+	}
+	if bc.Stakes == nil {
+		bc.Stakes = make(map[string]*StakeInfo)
+	}
+	return &bc, nil
+}
+
 func (bc *Blockchain) CalculateStakeReward(address string, currentTime int64) int64 {
 	info, exists := bc.Stakes[address]
 	if !exists || info.Amount <= 0 {
@@ -106,9 +134,7 @@ func (bc *Blockchain) CalculateStakeReward(address string, currentTime int64) in
 	if duration <= 0 {
 		return 0
 	}
-	// Rumus: (Amount * APR * Duration) / (100 * SecondsInYear)
-	reward := (info.Amount * AnnualAPRPercent * duration) / (100 * SecondsInYear)
-	return reward
+	return (info.Amount * AnnualAPRPercent * duration) / (100 * SecondsInYear)
 }
 
 func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType, pubKey, signature string) error {

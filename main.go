@@ -1,67 +1,143 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"time"
 
 	"github.com/Nisfuridhani/Learning-Experience/blockchain"
 	"github.com/Nisfuridhani/Learning-Experience/wallet"
 )
 
-func main() {
-	fmt.Println("=== Nusantara Chain (NST) - Tahap 5.5: APR 12% & Lock-up 7 Hari ===")
+const DataFile = "chain_data.json"
 
-	genesisWallet, err := wallet.LoadFromFile("genesis.wallet")
+var (
+	bc         *blockchain.Blockchain
+	nodeWallet *wallet.Wallet
+)
+
+func main() {
+	var err error
+	nodeWallet, err = wallet.LoadFromFile("genesis.wallet")
 	if err != nil {
 		log.Fatal("Gagal memuat genesis.wallet:", err)
 	}
 
-	validatorWallet, _ := wallet.NewWallet()
-	bc := blockchain.NewBlockchain(genesisWallet.Address)
-
-	// Genesis stake awal agar bisa validasi blok
-	bc.Stakes[genesisWallet.Address] = &blockchain.StakeInfo{
-		Amount:    100,
-		StartTime: time.Now().Unix() - blockchain.MinStakeDuration,
-	}
-	bc.Balances[genesisWallet.Address] -= 100
-
-	// 1. Kirim 1.000 NST ke Validator Baru
-	p1 := blockchain.TransactionPayload(genesisWallet.Address, validatorWallet.Address, 1000, "TRANSFER")
-	s1, _ := genesisWallet.SignData(p1)
-	bc.AddTransaction(genesisWallet.Address, validatorWallet.Address, 1000, "TRANSFER", genesisWallet.PublicKey, s1)
-	bc.CreateNewBlock(genesisWallet.Address)
-
-	// 2. Validator mengunci (STAKE) 1.000 NST
-	pStake := blockchain.TransactionPayload(validatorWallet.Address, validatorWallet.Address, 1000, "STAKE")
-	sStake, _ := validatorWallet.SignData(pStake)
-	bc.AddTransaction(validatorWallet.Address, validatorWallet.Address, 1000, "STAKE", validatorWallet.PublicKey, sStake)
-	bc.CreateNewBlock(genesisWallet.Address)
-	fmt.Println("[STAKE] Validator mengunci 1.000 NST (APR 12%/tahun, Lock-up minimal 7 hari).")
-
-	// 3. Uji Coba UNSTAKE Dini (Harus ditolak karena belum 7 hari)
-	pUnstake := blockchain.TransactionPayload(validatorWallet.Address, validatorWallet.Address, 1000, "UNSTAKE")
-	sUnstake, _ := validatorWallet.SignData(pUnstake)
-	err = bc.AddTransaction(validatorWallet.Address, validatorWallet.Address, 1000, "UNSTAKE", validatorWallet.PublicKey, sUnstake)
+	// Muat data blockchain dari file jika sudah ada, jika belum buat baru
+	bc, err = blockchain.LoadBlockchainFromFile(DataFile)
 	if err != nil {
-		fmt.Printf("[DITOLAK] %v\n", err)
+		fmt.Println("[INIT] Membuat database blockchain baru...")
+		bc = blockchain.NewBlockchain(nodeWallet.Address)
+		// Staking awal 100 NST agar node siap memvalidasi blok
+		bc.Stakes[nodeWallet.Address] = &blockchain.StakeInfo{
+			Amount:    100,
+			StartTime: time.Now().Unix() - blockchain.MinStakeDuration,
+		}
+		bc.Balances[nodeWallet.Address] -= 100
+		bc.SaveToFile(DataFile)
+	} else {
+		fmt.Printf("[LOADED] Berhasil memuat %d blok dari %s\n", len(bc.Chain), DataFile)
 	}
 
-	// 4. Simulasi Waktu Berlalu 1 Tahun (365 Hari)
-	fmt.Println("\n[SIMULASI] Mempercepat waktu stake menjadi 1 tahun (365 hari)...")
-	bc.Stakes[validatorWallet.Address].StartTime -= blockchain.SecondsInYear
+	// Endpoint 1: Lihat seluruh rantai blok
+	http.HandleFunc("/chain", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"valid":  bc.IsChainValid(),
+			"length": len(bc.Chain),
+			"chain":  bc.Chain,
+		})
+	})
 
-	estimasiBunga := bc.CalculateStakeReward(validatorWallet.Address, time.Now().Unix())
-	fmt.Printf("Estimasi Bunga APR 12%% selama 1 tahun dari 1.000 NST: +%d NST\n", estimasiBunga)
+	// Endpoint 2: Cek saldo aktif & stake berdasarkan address
+	http.HandleFunc("/balance", func(w http.ResponseWriter, r *http.Request) {
+		addr := r.URL.Query().Get("address")
+		if addr == "" {
+			addr = nodeWallet.Address
+		}
+		var staked int64 = 0
+		if info, ok := bc.Stakes[addr]; ok {
+			staked = info.Amount
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"address":        addr,
+			"active_balance": bc.Balances[addr],
+			"staked_balance": staked,
+			"est_apr_reward": bc.CalculateStakeReward(addr, time.Now().Unix()),
+		})
+	})
 
-	// 5. Lakukan UNSTAKE setelah 1 tahun
-	err = bc.AddTransaction(validatorWallet.Address, validatorWallet.Address, 1000, "UNSTAKE", validatorWallet.PublicKey, sUnstake)
-	if err != nil {
-		log.Fatal(err)
-	}
-	bc.CreateNewBlock(genesisWallet.Address)
+	// Endpoint 3: Kirim transaksi (TRANSFER / STAKE / UNSTAKE) dari node wallet
+	http.HandleFunc("/tx/send", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Gunakan metode POST", http.StatusMethodNotAllowed)
+			return
+		}
+		var req struct {
+			To     string `json:"to"`
+			Amount int64  `json:"amount"`
+			Type   string `json:"type"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Format JSON tidak valid", http.StatusBadRequest)
+			return
+		}
+		if req.Type == "" {
+			req.Type = "TRANSFER"
+		}
+		if req.To == "" {
+			req.To = nodeWallet.Address
+		}
 
-	fmt.Printf("\nSaldo Akhir Validator (Pokok 1.000 + Bunga 120): %d NST\n", bc.Balances[validatorWallet.Address])
-	fmt.Printf("Status Chain: %v\n", bc.IsChainValid())
+		payload := blockchain.TransactionPayload(nodeWallet.Address, req.To, req.Amount, req.Type)
+		sig, err := nodeWallet.SignData(payload)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		err = bc.AddTransaction(nodeWallet.Address, req.To, req.Amount, req.Type, nodeWallet.PublicKey, sig)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		bc.SaveToFile(DataFile)
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{
+			"status":  "success",
+			"message": "Transaksi masuk ke Mempool. Panggil /mine untuk memvalidasi blok.",
+		})
+	})
+
+	// Endpoint 4: Validasi transaksi tertunda menjadi Blok Baru
+	http.HandleFunc("/mine", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "Gunakan metode POST", http.StatusMethodNotAllowed)
+			return
+		}
+		block, err := bc.CreateNewBlock(nodeWallet.Address)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		bc.SaveToFile(DataFile)
+
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"status": "success",
+			"block":  block,
+		})
+	})
+
+	fmt.Println("=== Nusantara Chain (NST) Local Node Aktif ===")
+	fmt.Printf("Validator Node : %s\n", nodeWallet.Address)
+	fmt.Println("Akses Lokal    : http://localhost:8080/chain")
+	fmt.Println("Cek Saldo      : http://localhost:8080/balance")
+	fmt.Println("Tekan CTRL+C untuk menghentikan server.")
+
+	log.Fatal(http.ListenAndServe(":8080", nil))
 }
