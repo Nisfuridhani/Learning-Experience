@@ -1,8 +1,8 @@
-*.wallet
-*.keystore
-chain_data.json
-
-# File patch sementara
-fix_*.go
-enable_*.go
-patch_*.go
+*wallet*.json
+chain*.json
+test_data.json
+genesis_addrs.txt
+*.log
+*.bak*
+nstnode*
+nst
