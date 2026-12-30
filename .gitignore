@@ -6,3 +6,8 @@ genesis_addrs.txt
 *.bak*
 nstnode*
 nst
+*.wallet
+*.keystore
+fix_*.go
+enable_*.go
+patch_*.go
