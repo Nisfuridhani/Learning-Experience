@@ -13,6 +13,7 @@ import (
 	"io"
 	"math/big"
 	"os"
+	"strings"
 )
 
 type Wallet struct {
@@ -34,7 +35,7 @@ func NewWallet() (*Wallet, error) {
 	pubHex := hex.EncodeToString(pubBytes)
 
 	hash := sha256.Sum256(pubBytes)
-	address := "NST" + hex.EncodeToString(hash[:20])
+	address := AddressFromHash(hash)
 
 	return &Wallet{
 		PrivateKey: privHex,
@@ -58,7 +59,7 @@ func WalletFromPrivateKey(privHex string) (*Wallet, error) {
 	pubHex := hex.EncodeToString(pubBytes)
 
 	hash := sha256.Sum256(pubBytes)
-	address := "NST" + hex.EncodeToString(hash[:20])
+	address := AddressFromHash(hash)
 
 	return &Wallet{
 		PrivateKey: privHex,
@@ -174,7 +175,7 @@ func VerifySignature(expectedAddress, pubKeyHex, data, sigHex string) (bool, err
 		return false, errors.New("format public key tidak valid")
 	}
 	addrHash := sha256.Sum256(pubBytes)
-	derivedAddress := "NST" + hex.EncodeToString(addrHash[:20])
+	derivedAddress := AddressFromHash(addrHash)
 	if derivedAddress != expectedAddress {
 		return false, errors.New("public key tidak cocok dengan alamat dompet pengirim")
 	}
@@ -191,4 +192,22 @@ func VerifySignature(expectedAddress, pubKeyHex, data, sigHex string) (bool, err
 	hash := sha256.Sum256([]byte(data))
 
 	return ecdsa.Verify(pubKey, hash[:], r, s), nil
+}
+
+// AddressFromHash: NST + 36 hex isi + 4 hex checksum
+func AddressFromHash(hash [32]byte) string {
+	body := hash[:18]
+	chk := sha256.Sum256(body)
+	return "NST" + hex.EncodeToString(body) + hex.EncodeToString(chk[:2])
+}
+func ValidAddress(a string) bool {
+	if len(a) != 43 || !strings.HasPrefix(a, "NST") {
+		return false
+	}
+	raw, err := hex.DecodeString(a[3:])
+	if err != nil || len(raw) != 20 {
+		return false
+	}
+	chk := sha256.Sum256(raw[:18])
+	return chk[0] == raw[18] && chk[1] == raw[19]
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"os"
 	"sort"
 	"strings"
@@ -15,18 +16,28 @@ import (
 )
 
 const (
-	ChainID             = "NST-1"
+	CoinName            = "Nusantara"
+	CoinSymbol          = "NST"
+	NetworkName         = "Nusantara Mainnet"
+	ProtocolVersion     = 2
+	NSTUnit             = 1000000
+	ChainID             = "NST-2"
 	GenesisTimestamp    = 1735689600
-	MaxSupply           = 10000000000
-	PoWTransitionSupply = 100000
-	PoWBlockReward      = 100
-	PoSBlockReward      = 2
-	MinStake            = 1000
+	MaxSupply           = 1000000000000000
+	PoWTransitionSupply = 1000000000000
+	PoWBlockReward      = 100000000
+	PoSBlockReward      = 2000000
+	MinStake            = 100000000
 	StakeLockDuration   = 7 * 24 * 3600
 	AnnualAPRPercent    = 10
 	SecondsInYear       = 365 * 24 * 3600
-	DeployTokenFee      = 2
-	TransferTokenFee    = 1
+	DeployTokenFee      = 100000
+	TransferTokenFee    = 1000
+	TransferFee         = 1000
+	SwapFeeBps          = 50
+	MinTokenReserve     = 5000000
+	TokenUnit           = 1000000
+	TokenSupply         = 1000000000000
 	PoWDifficultyPrefix = "000"
 	MinBlockInterval    = 10
 	PoSSlotDuration     = 15
@@ -38,6 +49,7 @@ type Transaction struct {
 	From            string `json:"from"`
 	To              string `json:"to"`
 	Amount          int64  `json:"amount"`
+	MinOut          int64  `json:"min_out,omitempty"`
 	Type            string `json:"type"`
 	Timestamp       int64  `json:"timestamp"`
 	Nonce           int64  `json:"nonce"`
@@ -72,6 +84,7 @@ type TokenContract struct {
 	Symbol          string           `json:"symbol"`
 	TotalSupply     int64            `json:"total_supply"`
 	Creator         string           `json:"creator"`
+	ReserveNST      int64            `json:"reserve_nst"`
 	Balances        map[string]int64 `json:"balances"`
 }
 
@@ -86,12 +99,12 @@ type Blockchain struct {
 	PoSActivated     bool                      `json:"pos_activated"`
 }
 
-func TransactionPayload(from, to string, amount int64, txType string, nonce int64, contract, tokenName, tokenSymbol string) string {
-	return fmt.Sprintf("%s|%s|%s|%d|%s|%d|%s|%s|%s", ChainID, from, to, amount, txType, nonce, contract, tokenName, tokenSymbol)
+func TransactionPayload(from, to string, amount int64, txType string, nonce int64, contract, tokenName, tokenSymbol string, minOut int64) string {
+	return fmt.Sprintf("%s|%s|%s|%d|%s|%d|%s|%s|%s|%d", ChainID, from, to, amount, txType, nonce, contract, tokenName, tokenSymbol, minOut)
 }
 
 func txID(tx Transaction) string {
-	h := sha256.Sum256([]byte(TransactionPayload(tx.From, tx.To, tx.Amount, tx.Type, tx.Nonce, tx.ContractAddress, tx.TokenName, tx.TokenSymbol) + "|" + tx.Signature))
+	h := sha256.Sum256([]byte(TransactionPayload(tx.From, tx.To, tx.Amount, tx.Type, tx.Nonce, tx.ContractAddress, tx.TokenName, tx.TokenSymbol, tx.MinOut) + "|" + tx.Signature))
 	return "tx_" + hex.EncodeToString(h[:16])
 }
 
@@ -116,8 +129,8 @@ func genesisBlock() Block {
 func NewFairLaunchBlockchain() *Blockchain {
 	return &Blockchain{
 		Chain: []Block{genesisBlock()}, PendingTxs: []Transaction{},
-		Balances: map[string]int64{}, Stakes: map[string]StakeInfo{},
-		Contracts: map[string]*TokenContract{}, Nonces: map[string]int64{},
+		Balances: map[string]int64{"NST0d5b1224dcf47fcd5c7bbea81b7a48ce465e2081": 899895000000, "NSTdf0c3cf14cd38343cdd12b0454f01a1321b7f4f2": 3000000, "NST6646d2ec738df6978d725ad6a933227f3977f696": 10000000}, Stakes: map[string]StakeInfo{"NST0d5b1224dcf47fcd5c7bbea81b7a48ce465e2081": {Amount: 100100000000, StartTime: GenesisTimestamp, UnlockTime: GenesisTimestamp + StakeLockDuration, LastRewardTime: GenesisTimestamp}},
+		Contracts: map[string]*TokenContract{}, Nonces: map[string]int64{}, TotalCirculating: 1000008000000, PoSActivated: true,
 	}
 }
 
@@ -242,7 +255,7 @@ func (bc *Blockchain) MineOrValidateBlock(validator string) (Block, error) {
 		return Block{}, errors.New("era PoS butuh minimal 1 transaksi")
 	}
 	for _, tx := range txs {
-		if err := s.applyTx(tx, now); err != nil {
+		if err := s.applyTx(tx, now, validator); err != nil {
 			return Block{}, fmt.Errorf("transaksi %s ditolak: %w", tx.ID, err)
 		}
 	}
@@ -296,59 +309,59 @@ func (bc *Blockchain) MineOrValidateBlock(validator string) (Block, error) {
 	return block, nil
 }
 
-func (bc *Blockchain) IsChainValid() bool {
-	if len(bc.Chain) == 0 {
-		return false
+func replayChain(chain []Block) (*state, bool) {
+	if len(chain) == 0 {
+		return nil, false
 	}
 	genesis := genesisBlock()
-	if bc.Chain[0].Hash != genesis.Hash || bc.Chain[0].CalculateHash() != genesis.Hash {
-		return false
+	if chain[0].Hash != genesis.Hash || chain[0].CalculateHash() != genesis.Hash {
+		return nil, false
 	}
 	fresh := NewFairLaunchBlockchain()
 	s := fresh.cloneState()
-	for i := 1; i < len(bc.Chain); i++ {
-		block := bc.Chain[i]
-		prev := bc.Chain[i-1]
+	for i := 1; i < len(chain); i++ {
+		block := chain[i]
+		prev := chain[i-1]
 		if block.Index != prev.Index+1 || block.PrevHash != prev.Hash {
-			return false
+			return nil, false
 		}
 		if block.Timestamp < prev.Timestamp+MinBlockInterval {
-			return false
+			return nil, false
 		}
 		if block.CalculateHash() != block.Hash {
-			return false
+			return nil, false
 		}
 		if len(block.Transactions) > MaxTxPerBlock {
-			return false
+			return nil, false
 		}
 		mode := "PoW"
 		if s.posActive || s.total >= PoWTransitionSupply {
 			mode = "PoS"
 		}
 		if block.Consensus != mode {
-			return false
+			return nil, false
 		}
 		if mode == "PoW" && !strings.HasPrefix(block.Hash, PoWDifficultyPrefix) {
-			return false
+			return nil, false
 		}
 		if mode == "PoS" && len(block.Transactions) == 0 {
-			return false
+			return nil, false
 		}
 		for _, tx := range block.Transactions {
 			if tx.ID != txID(tx) {
-				return false
+				return nil, false
 			}
-			if err := s.applyTx(tx, block.Timestamp); err != nil {
-				return false
+			if err := s.applyTx(tx, block.Timestamp, block.Validator); err != nil {
+				return nil, false
 			}
 		}
 		if mode == "PoS" {
 			slot := block.Timestamp / PoSSlotDuration
 			if slot == prev.Timestamp/PoSSlotDuration {
-				return false
+				return nil, false
 			}
 			if chooseValidator(s, prev.Hash, slot) != block.Validator {
-				return false
+				return nil, false
 			}
 		}
 		reward := int64(PoWBlockReward)
@@ -367,6 +380,14 @@ func (bc *Blockchain) IsChainValid() bool {
 			s.posActive = true
 		}
 	}
+	return s, true
+}
+
+func (bc *Blockchain) IsChainValid() bool {
+	s, ok := replayChain(bc.Chain)
+	if !ok {
+		return false
+	}
 	if s.total != bc.TotalCirculating || s.posActive != bc.PoSActivated {
 		return false
 	}
@@ -383,6 +404,23 @@ func (bc *Blockchain) IsChainValid() bool {
 			return false
 		}
 	}
+	return true
+}
+
+// TryAdoptChain mengganti rantai lokal dengan rantai peer
+// hanya jika lebih panjang dan lolos replay penuh.
+func (bc *Blockchain) TryAdoptChain(chain []Block) bool {
+	if len(chain) <= len(bc.Chain) {
+		return false
+	}
+	s, ok := replayChain(chain)
+	if !ok {
+		return false
+	}
+	bc.Chain = chain
+	bc.Balances, bc.Stakes, bc.Contracts, bc.Nonces = s.balances, s.stakes, s.contracts, s.nonces
+	bc.TotalCirculating, bc.PoSActivated = s.total, s.posActive
+	bc.PendingTxs = []Transaction{}
 	return true
 }
 
@@ -421,31 +459,49 @@ func (bc *Blockchain) cloneState() *state {
 	return s
 }
 
-func (s *state) applyTx(tx Transaction, effectiveTime int64) error {
+func (s *state) payFee(validator string, fee int64) {
+	if validator != "" {
+		s.balances[validator] += fee
+	} else {
+		s.total -= fee
+	}
+}
+
+func curveOut(reserveIn, amountIn, reserveOut int64) int64 {
+	num := new(big.Int).Mul(big.NewInt(reserveOut), big.NewInt(amountIn))
+	den := big.NewInt(reserveIn + amountIn)
+	return new(big.Int).Div(num, den).Int64()
+}
+
+func (s *state) applyTx(tx Transaction, effectiveTime int64, validator string) error {
 	if tx.Amount <= 0 || tx.Amount > MaxSupply {
 		return errors.New("amount harus lebih dari 0")
 	}
 	if tx.From == "" || tx.PublicKey == "" || tx.Signature == "" {
 		return errors.New("transaksi tidak lengkap")
 	}
+	if !wallet.ValidAddress(tx.From) {
+		return errors.New("alamat pengirim tidak valid")
+	}
 	if tx.Nonce != s.nonces[tx.From] {
 		return fmt.Errorf("nonce tidak valid: diharapkan %d, diterima %d", s.nonces[tx.From], tx.Nonce)
 	}
-	payload := TransactionPayload(tx.From, tx.To, tx.Amount, tx.Type, tx.Nonce, tx.ContractAddress, tx.TokenName, tx.TokenSymbol)
+	payload := TransactionPayload(tx.From, tx.To, tx.Amount, tx.Type, tx.Nonce, tx.ContractAddress, tx.TokenName, tx.TokenSymbol, tx.MinOut)
 	valid, err := wallet.VerifySignature(tx.From, tx.PublicKey, payload, tx.Signature)
 	if err != nil || !valid {
 		return errors.New("tanda tangan tidak valid")
 	}
 	switch tx.Type {
 	case "TRANSFER":
-		if tx.To == "" || tx.To == tx.From {
+		if !wallet.ValidAddress(tx.To) || tx.To == tx.From {
 			return errors.New("penerima tidak valid")
 		}
-		if s.balances[tx.From] < tx.Amount {
+		if s.balances[tx.From] < tx.Amount+TransferFee {
 			return errors.New("saldo tidak cukup")
 		}
-		s.balances[tx.From] -= tx.Amount
+		s.balances[tx.From] -= tx.Amount + TransferFee
 		s.balances[tx.To] += tx.Amount
+		s.payFee(validator, TransferFee)
 	case "STAKE":
 		if s.balances[tx.From] < tx.Amount {
 			return errors.New("saldo tidak cukup untuk stake")
@@ -498,8 +554,11 @@ func (s *state) applyTx(tx Transaction, effectiveTime int64) error {
 		if tx.TokenName == "" || tx.TokenSymbol == "" {
 			return errors.New("nama dan simbol token wajib diisi")
 		}
-		if s.balances[tx.From] < DeployTokenFee {
-			return errors.New("saldo tidak cukup untuk fee deploy")
+		if tx.Amount < MinTokenReserve {
+			return errors.New("reserve awal minimal 5 NST")
+		}
+		if s.balances[tx.From] < tx.Amount+DeployTokenFee {
+			return errors.New("saldo tidak cukup untuk deploy")
 		}
 		addr := GenerateContractAddress(tx.From, tx.Nonce)
 		if tx.ContractAddress != "" && tx.ContractAddress != addr {
@@ -508,16 +567,17 @@ func (s *state) applyTx(tx Transaction, effectiveTime int64) error {
 		if _, exists := s.contracts[addr]; exists {
 			return errors.New("kontrak sudah ada")
 		}
-		s.balances[tx.From] -= DeployTokenFee
-		s.total -= DeployTokenFee
+		s.balances[tx.From] -= tx.Amount + DeployTokenFee
+		s.payFee(validator, DeployTokenFee)
 		s.contracts[addr] = &TokenContract{
 			ContractAddress: addr,
 			Name:            tx.TokenName, Symbol: tx.TokenSymbol,
-			TotalSupply: tx.Amount, Creator: tx.From,
-			Balances: map[string]int64{tx.From: tx.Amount},
+			TotalSupply: TokenSupply, Creator: tx.From,
+			ReserveNST: tx.Amount,
+			Balances:   map[string]int64{addr: TokenSupply},
 		}
 	case "TRANSFER_TOKEN":
-		if tx.To == "" || tx.To == tx.From {
+		if !wallet.ValidAddress(tx.To) || tx.To == tx.From {
 			return errors.New("penerima tidak valid")
 		}
 		contract, ok := s.contracts[tx.ContractAddress]
@@ -533,7 +593,50 @@ func (s *state) applyTx(tx Transaction, effectiveTime int64) error {
 		contract.Balances[tx.From] -= tx.Amount
 		contract.Balances[tx.To] += tx.Amount
 		s.balances[tx.From] -= TransferTokenFee
-		s.total -= TransferTokenFee
+		s.payFee(validator, TransferTokenFee)
+
+	case "SWAP_TOKEN":
+		contract, ok := s.contracts[tx.ContractAddress]
+		if !ok {
+			return errors.New("kontrak token tidak ditemukan")
+		}
+		pool := contract.Balances[contract.ContractAddress]
+		if tx.Amount <= 0 || pool <= 0 || contract.ReserveNST <= 0 {
+			return errors.New("swap tidak valid")
+		}
+		if tx.To == "BUY" {
+			if s.balances[tx.From] < tx.Amount {
+				return errors.New("saldo tidak cukup")
+			}
+			fee := tx.Amount * SwapFeeBps / 10000
+			net := tx.Amount - fee
+			out := new(big.Int).Div(new(big.Int).Mul(big.NewInt(pool), big.NewInt(net)), big.NewInt(contract.ReserveNST+net)).Int64()
+			if out <= 0 || out >= pool || out < tx.MinOut {
+				return errors.New("output swap di bawah minimum")
+			}
+			s.balances[tx.From] -= tx.Amount
+			contract.ReserveNST += net
+			contract.Balances[contract.ContractAddress] -= out
+			contract.Balances[tx.From] += out
+			s.payFee(validator, fee)
+		} else if tx.To == "SELL" {
+			if contract.Balances[tx.From] < tx.Amount {
+				return errors.New("saldo token tidak cukup")
+			}
+			gross := new(big.Int).Div(new(big.Int).Mul(big.NewInt(contract.ReserveNST), big.NewInt(tx.Amount)), big.NewInt(pool+tx.Amount)).Int64()
+			fee := gross * SwapFeeBps / 10000
+			out := gross - fee
+			if out <= 0 || out < tx.MinOut {
+				return errors.New("output swap di bawah minimum")
+			}
+			contract.Balances[tx.From] -= tx.Amount
+			contract.Balances[contract.ContractAddress] += tx.Amount
+			contract.ReserveNST -= gross
+			s.balances[tx.From] += out
+			s.payFee(validator, fee)
+		} else {
+			return errors.New("arah swap harus BUY atau SELL")
+		}
 	default:
 		return errors.New("tipe transaksi tidak dikenal")
 	}
@@ -544,7 +647,7 @@ func (s *state) applyTx(tx Transaction, effectiveTime int64) error {
 	return nil
 }
 
-func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType, pubKey, signature, contractAddr, tokenName, tokenSymbol string, nonce int64) (Transaction, error) {
+func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType, pubKey, signature, contractAddr, tokenName, tokenSymbol string, nonce, minOut int64) (Transaction, error) {
 	if len(bc.PendingTxs) >= MaxTxPerBlock {
 		return Transaction{}, errors.New("mempool penuh")
 	}
@@ -552,16 +655,16 @@ func (bc *Blockchain) AddTransaction(from, to string, amount int64, txType, pubK
 		From: from, To: to, Amount: amount, Type: txType,
 		Timestamp: time.Now().Unix(), Nonce: nonce,
 		PublicKey: pubKey, Signature: signature,
-		ContractAddress: contractAddr, TokenName: tokenName, TokenSymbol: tokenSymbol,
+		ContractAddress: contractAddr, TokenName: tokenName, TokenSymbol: tokenSymbol, MinOut: minOut,
 	}
 	tx.ID = txID(tx)
 	s := bc.cloneState()
 	for _, pending := range bc.PendingTxs {
-		if err := s.applyTx(pending, pending.Timestamp); err != nil {
+		if err := s.applyTx(pending, pending.Timestamp, ""); err != nil {
 			return Transaction{}, fmt.Errorf("mempool tidak valid: %w", err)
 		}
 	}
-	if err := s.applyTx(tx, tx.Timestamp); err != nil {
+	if err := s.applyTx(tx, tx.Timestamp, ""); err != nil {
 		return Transaction{}, err
 	}
 	bc.PendingTxs = append(bc.PendingTxs, tx)
